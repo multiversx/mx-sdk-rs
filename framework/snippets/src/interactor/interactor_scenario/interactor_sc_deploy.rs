@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_deploy_err_message;
-use crate::{DispatchError, InteractorBase, interactor::interactor_dispatch::check_tx_expect};
+use crate::{DispatchError, InteractorBase};
 use multiversx_sc_scenario::{
     imports::Bech32Address,
     mandos_system::ScenarioRunner,
@@ -76,12 +76,13 @@ where
         )
         .await?;
 
-        if self.dispatch_settings.send.is_some() {
+        if self.is_sending() {
             self.pre_runners.run_sc_deploy_step(sc_deploy_step);
         }
 
-        let tx_response = self.dispatch_signed_tx(&transaction, "sc deploy").await?;
-        check_tx_expect(sc_deploy_step.expect.as_ref(), &tx_response)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, "sc deploy", sc_deploy_step.expect.as_ref())
+            .await?;
         sc_deploy_step.save_response(tx_response);
 
         // missing if the deploy failed, and a result handler accepted that

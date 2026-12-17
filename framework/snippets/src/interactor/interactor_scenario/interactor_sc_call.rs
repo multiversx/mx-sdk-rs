@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_sc_call_err_message;
-use crate::{DispatchError, InteractorBase, interactor::interactor_dispatch::check_tx_expect};
+use crate::{DispatchError, InteractorBase};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{ScCallStep, SetStateStep, TxCall},
@@ -35,12 +35,13 @@ where
         self.apply_simulated_gas(&mut transaction, &mut sc_call_step.tx.gas_limit, "SC call")
             .await?;
 
-        if self.dispatch_settings.send.is_some() {
+        if self.is_sending() {
             self.pre_runners.run_sc_call_step(sc_call_step);
         }
 
-        let tx_response = self.dispatch_signed_tx(&transaction, "sc call").await?;
-        check_tx_expect(sc_call_step.expect.as_ref(), &tx_response)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, "sc call", sc_call_step.expect.as_ref())
+            .await?;
         sc_call_step.save_response(tx_response);
 
         if let Some(token_identifier) = sc_call_step.response().new_issued_token_identifier.clone()

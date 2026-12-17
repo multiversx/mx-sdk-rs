@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_transfer_err_message;
-use crate::{DispatchError, InteractorBase, interactor::interactor_dispatch::check_tx_expect};
+use crate::{DispatchError, InteractorBase};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{TransferStep, TxExpect},
@@ -32,12 +32,13 @@ where
     ) -> Result<String, DispatchError> {
         let transaction = self.transfer_to_blockchain_signed_tx(transfer_step).await;
 
-        if self.dispatch_settings.send.is_some() {
+        if self.is_sending() {
             self.pre_runners.run_transfer_step(transfer_step);
         }
 
-        let tx_response = self.dispatch_signed_tx(&transaction, "transfer").await?;
-        check_tx_expect(Some(&TxExpect::ok()), &tx_response)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, "transfer", Some(&TxExpect::ok()))
+            .await?;
 
         self.post_runners.run_transfer_step(transfer_step);
 

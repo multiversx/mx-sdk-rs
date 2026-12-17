@@ -230,8 +230,8 @@ Handlers can still panic when the data they extract is missing or can't be decod
 5. **Deploy, upgrade, transfer.** ✅
    - The shared part of the pipeline moved to `interactor_dispatch.rs`:
      - `apply_simulated_gas` (simulate if the marker is set, re-sign);
-     - `dispatch_signed_tx` (write, send, wait, retrieve; returns the unchecked `TxResponse`, or `Interrupted`).
-   - `sc_call_dispatch`, `sc_deploy_dispatch` and `transfer_dispatch` are each: sign, `apply_simulated_gas`, pre-runners (only if sending), `dispatch_signed_tx`, `check_tx_expect`, save the response, post-runners. `sc_call` / `sc_deploy` / `transfer` call them and panic.
+     - `dispatch_output` (the master method: write, send, wait, retrieve; returns the unchecked `TxResponse`, or `Interrupted`).
+   - `sc_call_dispatch`, `sc_deploy_dispatch` and `transfer_dispatch` are each: sign, `apply_simulated_gas`, pre-runners (only if sending), `dispatch_and_check` (`dispatch_output` + expectation check), save the response, post-runners. `sc_call` / `sc_deploy` / `transfer` call them and panic.
    - A deploy whose failure was accepted by a result handler has no new address: the address print and set-state step are skipped, instead of panicking on `unwrap`.
    - Transfers have no expectation, so they are checked against `TxExpect::ok()`. Their pre-runners no longer run during `simulate_gas()`.
    - `InteractorDispatchAsync` is implemented for deploy, upgrade and transfer. Their `run()` is `dispatch()` plus a panic.
