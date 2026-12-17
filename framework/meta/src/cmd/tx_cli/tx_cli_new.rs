@@ -58,8 +58,3 @@ fn build_data_bytes(args: &NewArgs) -> Result<Vec<u8>> {
         Ok(Vec::new())
     }
 }
-
-// ---------------------------------------------------------------------------
-// Broadcast
-// ---------------------------------------------------------------------------
-// (handled via GatewayHttpProxy::send_transaction from sdk/http)
