@@ -5,6 +5,7 @@ mod interactor_dispatch;
 mod interactor_dispatch_error;
 mod interactor_dispatch_settings;
 mod interactor_dns;
+mod interactor_error;
 mod interactor_scenario;
 mod interactor_sender;
 mod interactor_tx;
@@ -18,6 +19,7 @@ pub use interactor_dispatch_settings::{
     TxDispatchSettings, TxOutputTarget, TxReport, TxSendSettings,
 };
 pub use interactor_dns::*;
+pub use interactor_error::InteractorError;
 pub use interactor_sender::*;
 pub use interactor_tx::*;
 pub use tx_output_file::TxOutputFile;

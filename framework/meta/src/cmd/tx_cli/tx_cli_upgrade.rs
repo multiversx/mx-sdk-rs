@@ -1,18 +1,14 @@
-use std::fs;
-
-use anyhow::{Context, Result};
 use multiversx_sc_scenario::imports::NotPayable;
-use multiversx_sc_snippets::imports::{
-    Bech32Address, BytesValue, InteractorDispatchAsync, ReturnsRawResult,
-};
+use multiversx_sc_snippets::imports::{InteractorDispatchAsync, InteractorError, ReturnsRawResult};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
-    build_arg_buffer, create_interactor, finish_dispatch, load_relayer_for_interactor, load_wallet,
+    build_arg_buffer, create_interactor, load_relayer_for_interactor, load_wallet,
+    parse_bech32_address, read_bytecode,
 };
 use crate::cli::cli_args_tx::UpgradeArgs;
 
-pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<()> {
+pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<(), InteractorError> {
     let wallet = load_wallet(&args.sender)?;
 
     // Create the interactor – this fetches the network config.
@@ -21,12 +17,10 @@ pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<()> {
     let sender_bech32 = sender_address.to_bech32(interactor.get_hrp());
     let relayer_address_opt = load_relayer_for_interactor(&mut interactor, &args.relayer).await?;
 
-    let contract = Bech32Address::try_from_bech32_string(args.contract.clone())?;
+    let contract = parse_bech32_address(&args.contract)?;
 
     // Read bytecode.
-    let bytecode = fs::read(&args.bytecode)
-        .with_context(|| format!("failed to read bytecode from {}", args.bytecode.display()))?;
-    let code = BytesValue::from(bytecode);
+    let code = read_bytecode(&args.bytecode)?;
 
     let code_metadata = parse_code_metadata(&args.metadata);
 
@@ -47,5 +41,6 @@ pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<()> {
         .dispatch()
         .await;
 
-    finish_dispatch(result)
+    result?;
+    Ok(())
 }

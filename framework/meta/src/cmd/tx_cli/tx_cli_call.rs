@@ -1,13 +1,13 @@
-use anyhow::Result;
-use multiversx_sc_snippets::imports::{Bech32Address, InteractorDispatchAsync, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{InteractorDispatchAsync, InteractorError, ReturnsRawResult};
 
 use super::parse_payments::parse_all_payment_args;
 use super::tx_cli_common::{
-    build_arg_buffer, create_interactor, finish_dispatch, load_relayer_for_interactor, load_wallet,
+    build_arg_buffer, create_interactor, load_relayer_for_interactor, load_wallet,
+    parse_bech32_address,
 };
 use crate::cli::cli_args_tx::CallArgs;
 
-pub async fn tx_call(args: &CallArgs) -> Result<()> {
+pub async fn tx_call(args: &CallArgs) -> Result<(), InteractorError> {
     let sender_wallet = load_wallet(&args.sender)?;
 
     // Create the interactor – fetches network config.
@@ -16,7 +16,7 @@ pub async fn tx_call(args: &CallArgs) -> Result<()> {
     let sender_bech32 = sender_address.to_bech32(interactor.get_hrp());
     let relayer_address_opt = load_relayer_for_interactor(&mut interactor, &args.relayer).await?;
 
-    let contract = Bech32Address::try_from_bech32_string(args.contract.clone())?;
+    let contract = parse_bech32_address(&args.contract)?;
 
     // Build call transaction.
     let arg_buffer = build_arg_buffer(&args.arguments)?;
@@ -35,5 +35,6 @@ pub async fn tx_call(args: &CallArgs) -> Result<()> {
         .dispatch()
         .await;
 
-    finish_dispatch(result)
+    result?;
+    Ok(())
 }

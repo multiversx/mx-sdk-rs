@@ -238,7 +238,7 @@ Handlers can still panic when the data they extract is missing or can't be decod
    - `run_with_settings` and `set_nonce_sign_and_dispatch` are gone. `InteractorIntoSdkTransaction` only has `into_sdk_transaction`.
    - CLI, ahead of step 7:
      - `create_interactor` sets `interactor.dispatch_settings` from the args.
-     - `tx call` and `tx upgrade` use `.returns(ReturnsRawResult).dispatch()`, then `finish_dispatch`. The results are printed by the interactor (`TxReport::Results`); a failed tx and an interrupt are not errors.
+     - `tx call` and `tx upgrade` use `.returns(ReturnsRawResult).dispatch()`. The results are printed by the interactor (`TxReport::Results`). The commands return `InteractorError` (which wraps `DispatchError`); only `tx_cli` maps it to the exit code (0 for success or interrupt, 2 for a failed tx, 1 otherwise).
      - `tx deploy` and `tx new` still go through `sign_and_dispatch`.
    - Checking transfers exposed two chain-simulator tests that had been sending invalid transfers silently:
      - basic-features sent a fungible token with nonce 1 ("new NFT data on sender");

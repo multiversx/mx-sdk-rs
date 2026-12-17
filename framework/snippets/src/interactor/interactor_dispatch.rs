@@ -62,7 +62,7 @@ where
         }
     }
 
-    /// Signs `transaction`, then dispatches it (see [`Self::dispatch_output`]).
+    /// Signs `transaction`, then dispatches it, expecting success (see [`Self::dispatch_and_check`]).
     pub async fn sign_and_dispatch(
         &self,
         mut transaction: Transaction,
@@ -125,7 +125,7 @@ where
     /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`) run the steps around it:
     /// build, nonce, sign, gas simulation, mock state update before, expectation check and
     /// result handling after.
-    pub async fn dispatch_output(
+    pub(crate) async fn dispatch_output(
         &self,
         mut output: TxOutputFile,
         info: &str,
@@ -179,9 +179,10 @@ where
 
     /// Dispatches a signed transaction, then checks the response against `expect`.
     ///
-    /// The part of the algorithm that is the same for SC calls, deploys and transfers.
+    /// The part of the algorithm that is the same for SC calls, deploys, transfers and the CLI.
+    /// A failed transaction is an error, unless `expect` says otherwise.
     /// See [`Self::dispatch_output`] for the steps.
-    pub(crate) async fn dispatch_and_check(
+    pub async fn dispatch_and_check(
         &self,
         transaction: &Transaction,
         info: &str,

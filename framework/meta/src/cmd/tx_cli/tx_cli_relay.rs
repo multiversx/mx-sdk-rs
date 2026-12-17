@@ -1,9 +1,16 @@
 use anyhow::{Result, anyhow};
+use multiversx_sc_snippets::{imports::InteractorError, sdk::data::transaction::Transaction};
 
-use super::tx_cli_common::{dispatch_loaded_tx, load_relayer_wallet, load_transaction_from_file};
+use super::tx_cli_common::{dispatch_loaded_tx, load_transaction_from_file};
+use crate::cli::cli_args_sender::load_relayer_wallet;
 use crate::cli::cli_args_tx::RelayArgs;
 
-pub async fn tx_relay(args: &RelayArgs) -> Result<()> {
+pub async fn tx_relay(args: &RelayArgs) -> Result<(), InteractorError> {
+    let tx = relay_loaded_tx(args).map_err(InteractorError::Setup)?;
+    dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
+}
+
+fn relay_loaded_tx(args: &RelayArgs) -> Result<Transaction> {
     let relayer_wallet = load_relayer_wallet(&args.relayer)?.ok_or_else(|| {
         anyhow!("a relayer wallet is required: use --relayer-pem or --relayer-keyfile")
     })?;
@@ -40,5 +47,5 @@ pub async fn tx_relay(args: &RelayArgs) -> Result<()> {
     let relayer_sig = relayer_wallet.sign_tx(&tx)?;
     tx.relayer_signature = Some(relayer_sig);
 
-    dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
+    Ok(tx)
 }

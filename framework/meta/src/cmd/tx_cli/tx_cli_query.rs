@@ -1,15 +1,15 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::anyhow;
 use multiversx_sc_snippets::{
     hex,
-    imports::{Bech32Address, GatewayHttpProxy, Interactor},
+    imports::{GatewayHttpProxy, Interactor, InteractorError},
     sdk::data::vm::VMQueryInput,
 };
 
-use super::tx_cli_common::build_arg_buffer;
+use super::tx_cli_common::{build_arg_buffer, parse_bech32_address};
 use crate::cli::cli_args_tx::QueryArgs;
 
-pub async fn tx_query(args: &QueryArgs) -> Result<()> {
-    let contract = Bech32Address::try_from_bech32_string(args.contract.clone())?;
+pub async fn tx_query(args: &QueryArgs) -> Result<(), InteractorError> {
+    let contract = parse_bech32_address(&args.contract)?;
 
     // Encode arguments as hex strings (the gateway expects hex, no "0x" prefix).
     let arg_buffer = build_arg_buffer(&args.arguments)?;
@@ -28,14 +28,14 @@ pub async fn tx_query(args: &QueryArgs) -> Result<()> {
     let result = proxy
         .execute_vmquery(&req)
         .await
-        .context("VM query failed")?;
+        .map_err(|err| InteractorError::Query(anyhow!("VM query failed: {err:#}")))?;
 
     if !result.data.is_ok() {
-        return Err(anyhow!(
+        return Err(InteractorError::Query(anyhow!(
             "VM query returned error: {} ({})",
             result.data.return_message,
             result.data.return_code,
-        ));
+        )));
     }
 
     // Decode base64 return values and display as hex strings, matching mxpy output.
@@ -46,7 +46,7 @@ pub async fn tx_query(args: &QueryArgs) -> Result<()> {
         .map(|bytes| hex::encode(&bytes))
         .collect();
 
-    let json = Interactor::to_json_pretty(&return_data)?;
+    let json = Interactor::to_json_pretty(&return_data).map_err(InteractorError::Setup)?;
     println!("{json}");
     Ok(())
 }

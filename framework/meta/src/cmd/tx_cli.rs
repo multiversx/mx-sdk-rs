@@ -11,6 +11,7 @@ mod tx_cli_sign;
 mod tx_cli_upgrade;
 
 use crate::cli::cli_args_tx::{TxCliAction, TxCliArgs};
+use multiversx_sc_snippets::imports::{DispatchError, InteractorError};
 use tx_cli_call::tx_call;
 use tx_cli_deploy::tx_deploy;
 use tx_cli_new::tx_new;
@@ -20,14 +21,23 @@ use tx_cli_send::tx_send;
 use tx_cli_sign::tx_sign;
 use tx_cli_upgrade::tx_upgrade;
 
+/// Runs the command and sets the process exit code. The only place that does.
+///
+/// - Success, or the transaction was only written / not awaited as requested: 0.
+/// - The transaction was executed and failed: 2 (already reported).
+/// - Anything else: the error is printed, 1.
 pub async fn tx_cli(args: &TxCliArgs) {
-    if let Err(e) = tx_cli_dispatch(args).await {
-        eprintln!("Error: {e:#}");
-        std::process::exit(1);
+    match tx_cli_dispatch(args).await {
+        Ok(()) | Err(InteractorError::Dispatch(DispatchError::Interrupted(_))) => {}
+        Err(InteractorError::Dispatch(DispatchError::TxFailed(_))) => std::process::exit(2),
+        Err(err) => {
+            eprintln!("Error: {err}");
+            std::process::exit(1);
+        }
     }
 }
 
-async fn tx_cli_dispatch(args: &TxCliArgs) -> anyhow::Result<()> {
+async fn tx_cli_dispatch(args: &TxCliArgs) -> Result<(), InteractorError> {
     match &args.command {
         TxCliAction::Deploy(deploy_args) => tx_deploy(deploy_args).await,
         TxCliAction::Call(call_args) => tx_call(call_args).await,

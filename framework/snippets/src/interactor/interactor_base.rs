@@ -300,12 +300,13 @@ where
     }
 
     /// Validates that `chain_id` matches the chain ID reported by the gateway.
-    pub fn validate_chain_id(&self, chain_id: &str) -> anyhow::Result<()> {
-        let network_chain_id = &self.network_config().chain_id;
-        if chain_id != network_chain_id {
-            anyhow::bail!(
-                "chain ID mismatch: CLI specifies {chain_id}, but gateway reports {network_chain_id}"
-            );
+    pub fn validate_chain_id(&self, chain_id: &str) -> Result<(), crate::InteractorError> {
+        let gateway_chain_id = &self.network_config().chain_id;
+        if chain_id != gateway_chain_id {
+            return Err(crate::InteractorError::ChainIdMismatch {
+                given: chain_id.to_owned(),
+                gateway: gateway_chain_id.clone(),
+            });
         }
         Ok(())
     }
