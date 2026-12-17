@@ -84,12 +84,7 @@ pub struct TxArgs {
 
 impl TxArgs {
     pub fn dispatch_settings(&self) -> TxDispatchSettings {
-        TxDispatchSettings {
-            output: TxOutputTarget::file_or_stdout(self.outfile.clone()),
-            send: self.send.then_some(TxSendSettings {
-                wait_result: self.wait_result,
-            }),
-        }
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
     }
 }
 
@@ -344,4 +339,34 @@ pub struct RelayArgs {
     /// Path to write the output to. Defaults to stdout.
     #[arg(long)]
     pub outfile: Option<PathBuf>,
+}
+
+impl SendArgs {
+    /// Always sends.
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), true, self.wait_result)
+    }
+}
+
+impl SignArgs {
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
+    }
+}
+
+impl RelayArgs {
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
+    }
+}
+
+fn dispatch_settings(
+    outfile: Option<PathBuf>,
+    send: bool,
+    wait_result: bool,
+) -> TxDispatchSettings {
+    TxDispatchSettings {
+        output: TxOutputTarget::file_or_stdout(outfile),
+        send: send.then_some(TxSendSettings { wait_result }),
+    }
 }

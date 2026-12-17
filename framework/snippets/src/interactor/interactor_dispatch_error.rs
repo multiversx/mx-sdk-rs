@@ -22,6 +22,9 @@ pub enum DispatchError {
     /// A result handler rejected the response.
     ResultHandler(ResultHandlerError),
 
+    /// The transaction cannot be broadcast as it is (e.g. missing signature).
+    InvalidTx(String),
+
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
 
@@ -45,6 +48,7 @@ impl fmt::Display for DispatchError {
             DispatchError::Interrupted(interrupted) => interrupted.fmt(f),
             DispatchError::TxFailed(status) => status.fmt(f),
             DispatchError::ResultHandler(err) => err.fmt(f),
+            DispatchError::InvalidTx(message) => write!(f, "invalid transaction: {message}"),
             DispatchError::Simulate(gas_result) => match gas_result {
                 GasResult::GasUsed(gas) => write!(f, "unexpected gas simulation result: {gas}"),
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),

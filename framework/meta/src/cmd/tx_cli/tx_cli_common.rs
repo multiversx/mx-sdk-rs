@@ -3,6 +3,7 @@ use std::fs;
 use anyhow::{Context, Result, anyhow};
 use multiversx_sc::imports::Bech32Address;
 use multiversx_sc_snippets::{
+    TxDispatchSettings, TxOutputFile,
     imports::{
         BytesValue, DispatchError, Interactor, InterpretableFrom, InterpreterContext,
         ManagedArgBuffer, ManagedBuffer, ManagedVec, StaticApi,
@@ -76,6 +77,28 @@ fn validate_chain_id(interactor: &Interactor, gateway_args: &GatewayArgs) -> Res
         interactor.validate_chain_id(chain_id)?;
     }
     Ok(())
+}
+
+/// Dispatches a transaction loaded from a file (`send`, `sign`, `relay`), according to `settings`.
+///
+/// Connects to the gateway only if the transaction is sent.
+pub(super) async fn dispatch_loaded_tx(
+    tx: Transaction,
+    gateway_proxy: &str,
+    settings: TxDispatchSettings,
+) -> Result<()> {
+    let mut interactor = Interactor::empty();
+    if settings.send.is_some() {
+        interactor = interactor
+            .with_connection(gateway_proxy)
+            .await
+            .use_chain_simulator_auto();
+    }
+    let interactor = interactor.with_dispatch_settings(settings);
+    let output = TxOutputFile::from_transaction(tx)?;
+    interactor
+        .dispatch_output_and_report(output, "transaction")
+        .await
 }
 
 /// Reports the outcome of a `dispatch()`.

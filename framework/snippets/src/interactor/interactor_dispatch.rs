@@ -1,7 +1,8 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
 use anyhow::Context;
 use multiversx_sdk::{
-    chain_core::types::GasResult,
+    chain_core::types::{GasResult, ReturnCode},
+    data::transaction::ApiTransactionResult,
     gateway::{GatewayAsyncService, SimulateTxRequest},
     retrieve_tx_on_network,
 };
@@ -10,8 +11,7 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, ResultHandlerError, TxDispatchSettings, TxInterrupted,
-    TxOutputFile, TxOutputTarget,
+    DispatchError, ExplorerUrl, ResultHandlerError, TxInterrupted, TxOutputFile, TxOutputTarget,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -61,65 +61,31 @@ where
         }
     }
 
-    /// Broadcast the transaction inside `output`, update the hash (and optionally
-    /// the on-network result), then write/print the updated output.
-    pub async fn broadcast_and_save(
-        &self,
-        output: TxOutputFile,
-        target: &TxOutputTarget,
-        wait_result: bool,
-    ) -> anyhow::Result<()> {
-        if output.emitted_transaction.signature.is_none() {
-            anyhow::bail!("transaction is not signed; sign it before broadcasting");
-        }
-        if output.emitted_transaction.relayer.is_some()
-            && output.emitted_transaction.relayer_signature.is_none()
-        {
-            anyhow::bail!(
-                "relayed transaction is missing relayer signature; use `tx relay` to add it"
-            );
-        }
-
-        let tx_hash = self
-            .broadcast_transaction(&output.emitted_transaction, "transaction")
-            .await?;
-
-        let mut output_with_hash = TxOutputFile {
-            emitted_transaction_hash: tx_hash.clone(),
-            ..output
-        };
-
-        if wait_result {
-            println!("Waiting for transaction result...");
-
-            self.generate_blocks_until_tx_processed(&tx_hash).await?;
-
-            let (tx_on_network, return_code) =
-                multiversx_sdk::retrieve_tx_on_network(self.proxy(), tx_hash).await?;
-            let tx_response =
-                crate::network_response::parse_tx_response(tx_on_network.clone(), return_code);
-            print_tx_results(&tx_response);
-            output_with_hash.transaction_on_network = Some(tx_on_network);
-        }
-
-        Ok(output_with_hash.save_output(target)?)
-    }
-
-    /// Sign `transaction`, then write / print / broadcast it according to `settings`.
-    pub async fn sign_and_dispatch(
-        &self,
-        mut transaction: Transaction,
-        settings: &TxDispatchSettings,
-    ) -> anyhow::Result<()> {
+    /// Signs `transaction`, then writes and/or sends it, according to `self.dispatch_settings`,
+    /// and reports the outcome (see [`Self::dispatch_output_and_report`]).
+    pub async fn sign_and_dispatch(&self, mut transaction: Transaction) -> anyhow::Result<()> {
         self.sign_tx(&mut transaction);
         let output = TxOutputFile::from_transaction(transaction)?;
+        self.dispatch_output_and_report(output, "transaction").await
+    }
 
-        match &settings.send {
-            Some(send) => {
-                self.broadcast_and_save(output, &settings.output, send.wait_result)
-                    .await
+    /// Dispatches a signed transaction according to `self.dispatch_settings`,
+    /// then prints the result, if it was awaited.
+    ///
+    /// Neither a failed transaction nor an interrupt (tx only written, or not awaited) is an error:
+    /// the transaction was dispatched as requested.
+    pub async fn dispatch_output_and_report(
+        &self,
+        output: TxOutputFile,
+        info: &str,
+    ) -> anyhow::Result<()> {
+        match self.dispatch_output(output, info).await {
+            Ok(tx_response) => {
+                print_tx_results(&tx_response);
+                Ok(())
             }
-            None => Ok(output.save_output(&settings.output)?),
+            Err(DispatchError::Interrupted(_)) => Ok(()),
+            Err(err) => Err(err.into()),
         }
     }
 
@@ -164,15 +130,29 @@ where
     /// Returns the response once the transaction is executed,
     /// or [`DispatchError::Interrupted`] if it was not sent, or its result was not awaited.
     ///
+    /// When the transaction is sent, the output is saved twice:
+    /// 1. before sending (only to a file, so that the signed tx survives a broadcast failure);
+    /// 2. at the end, with the hash and, if awaited, the result. This also happens when waiting
+    ///    for the result fails, so that the hash is not lost.
+    ///
     /// The response is not checked: that is up to the caller, who knows the expectation.
     pub(crate) async fn dispatch_signed_tx(
         &self,
         transaction: &Transaction,
         info: &str,
     ) -> Result<TxResponse, DispatchError> {
-        let settings = &self.dispatch_settings;
-        let mut output =
+        let output =
             TxOutputFile::from_transaction(transaction.clone()).map_err(std::io::Error::other)?;
+        self.dispatch_output(output, info).await
+    }
+
+    /// Same as [`Self::dispatch_signed_tx`], for a transaction already wrapped in an output file.
+    pub(crate) async fn dispatch_output(
+        &self,
+        mut output: TxOutputFile,
+        info: &str,
+    ) -> Result<TxResponse, DispatchError> {
+        let settings = &self.dispatch_settings;
 
         let Some(send) = &settings.send else {
             output.save_output(&settings.output)?;
@@ -183,13 +163,27 @@ where
             .into());
         };
 
-        // the signed tx is kept, even if broadcasting fails
+        if output.emitted_transaction.signature.is_none() {
+            return Err(DispatchError::InvalidTx(
+                "transaction is not signed; sign it before broadcasting".to_owned(),
+            ));
+        }
+        if output.emitted_transaction.relayer.is_some()
+            && output.emitted_transaction.relayer_signature.is_none()
+        {
+            return Err(DispatchError::InvalidTx(
+                "relayed transaction is missing relayer signature; use `tx relay` to add it"
+                    .to_owned(),
+            ));
+        }
+
+        // save 1: the signed tx is kept, even if broadcasting fails
         if matches!(settings.output, TxOutputTarget::File(_)) {
             output.write_output(&settings.output)?;
         }
 
         let tx_hash = self
-            .broadcast_transaction(transaction, info)
+            .broadcast_transaction(&output.emitted_transaction, info)
             .await
             .map_err(DispatchError::Gateway)?;
         output.emitted_transaction_hash = tx_hash.clone();
@@ -203,19 +197,27 @@ where
             .into());
         }
 
-        self.generate_blocks_until_tx_processed(&tx_hash)
-            .await
-            .map_err(DispatchError::Gateway)?;
-        let (tx_on_network, return_code) = retrieve_tx_on_network(self.proxy(), tx_hash)
-            .await
-            .map_err(DispatchError::Gateway)?;
-        output.transaction_on_network = Some(tx_on_network.clone());
+        let wait_result = self.wait_for_tx_result(tx_hash).await;
+        if let Ok((tx_on_network, _)) = &wait_result {
+            output.transaction_on_network = Some(tx_on_network.clone());
+        }
+
+        // save 2: with the hash and the result, if any
         output.save_output(&settings.output)?;
 
+        let (tx_on_network, return_code) = wait_result.map_err(DispatchError::Gateway)?;
         Ok(network_response::parse_tx_response(
             tx_on_network,
             return_code,
         ))
+    }
+
+    async fn wait_for_tx_result(
+        &self,
+        tx_hash: String,
+    ) -> anyhow::Result<(ApiTransactionResult, ReturnCode)> {
+        self.generate_blocks_until_tx_processed(&tx_hash).await?;
+        retrieve_tx_on_network(self.proxy(), tx_hash).await
     }
 }
 

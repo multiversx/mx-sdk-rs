@@ -52,7 +52,5 @@ pub async fn tx_deploy(args: &DeployArgs) -> Result<()> {
         println!("new contract address: {contract_address}");
     }
 
-    interactor
-        .sign_and_dispatch(tx, &args.tx.dispatch_settings())
-        .await
+    interactor.sign_and_dispatch(tx).await
 }
