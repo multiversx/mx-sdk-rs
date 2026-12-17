@@ -11,7 +11,10 @@ mod tx_cli_sign;
 mod tx_cli_upgrade;
 
 use crate::cli::cli_args_tx::{TxCliAction, TxCliArgs};
-use multiversx_sc_snippets::imports::{DispatchError, InteractorError};
+use multiversx_sc_snippets::{
+    InvalidTx,
+    imports::{DispatchError, InteractorError},
+};
 use tx_cli_call::tx_call;
 use tx_cli_deploy::tx_deploy;
 use tx_cli_new::tx_new;
@@ -32,8 +35,24 @@ pub async fn tx_cli(args: &TxCliArgs) {
         Err(InteractorError::Dispatch(DispatchError::TxFailed(_))) => std::process::exit(2),
         Err(err) => {
             eprintln!("Error: {err}");
+            if let Some(hint) = hint(&err) {
+                eprintln!("Hint: {hint}");
+            }
             std::process::exit(1);
         }
+    }
+}
+
+/// CLI-specific advice for errors coming from the library.
+fn hint(err: &InteractorError) -> Option<&'static str> {
+    match err {
+        InteractorError::Dispatch(DispatchError::InvalidTx(InvalidTx::MissingSignature)) => {
+            Some("sign it first, with `sc-meta tx sign`")
+        }
+        InteractorError::Dispatch(DispatchError::InvalidTx(InvalidTx::MissingRelayerSignature)) => {
+            Some("add the relayer signature first, with `sc-meta tx relay`")
+        }
+        _ => None,
     }
 }
 

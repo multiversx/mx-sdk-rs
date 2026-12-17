@@ -8,19 +8,9 @@ mxpy accepts `--timeout N` (default 100 s) when `--wait-result` is set and uses
 for *network errors*, but the pending-transaction branch (`_ => { continue; }`) loops
 forever with no deadline — so `--wait-result` can hang indefinitely on a stuck tx.
 
-**Fix:** add `--timeout <seconds>` to `TxArgs` and thread it through
-`broadcast_and_save` → `fetch_tx_on_network`, wrapping the call with
+**Fix:** add `--timeout <seconds>` to `TxArgs`, store it in `TxSendSettings`, and apply it in
+`InteractorBase::wait_for_tx_result` (step 6 of `dispatch_output`), wrapping the call with
 `tokio::time::timeout`.
-
----
-
-## Explorer URL after broadcast
-
-mxpy calls `log_explorer_transaction(chain, hash, explorer_url)` after a
-successful send-only broadcast.  We only print the raw hash.
-
-**Fix:** after printing `Transaction hash: {tx_hash}` in `broadcast_and_save`,
-derive the explorer URL from the chain ID and print a clickable link.
 
 ---
 
@@ -30,8 +20,8 @@ mxpy supports `--simulate` as an alternative to `--send`, which posts the
 transaction to the proxy's simulation endpoint and returns cost/execution info
 without committing state.
 
-**Fix:** add `--simulate` to `TxArgs`, implement a `simulate_and_save` helper
-analogous to `broadcast_and_save`.
+**Fix:** add `--simulate` to `TxArgs` and a simulate option to `TxDispatchSettings`;
+in `dispatch_output`, simulate instead of broadcasting (step 4), then save the output.
 
 ---
 

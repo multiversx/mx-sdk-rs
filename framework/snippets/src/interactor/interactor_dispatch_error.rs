@@ -22,8 +22,8 @@ pub enum DispatchError {
     /// A result handler rejected the response.
     ResultHandler(ResultHandlerError),
 
-    /// The transaction cannot be broadcast as it is (e.g. missing signature).
-    InvalidTx(String),
+    /// The transaction cannot be broadcast as it is.
+    InvalidTx(InvalidTx),
 
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
@@ -48,7 +48,7 @@ impl fmt::Display for DispatchError {
             DispatchError::Interrupted(interrupted) => interrupted.fmt(f),
             DispatchError::TxFailed(status) => status.fmt(f),
             DispatchError::ResultHandler(err) => err.fmt(f),
-            DispatchError::InvalidTx(message) => write!(f, "invalid transaction: {message}"),
+            DispatchError::InvalidTx(invalid) => write!(f, "invalid transaction: {invalid}"),
             DispatchError::Simulate(gas_result) => match gas_result {
                 GasResult::GasUsed(gas) => write!(f, "unexpected gas simulation result: {gas}"),
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),
@@ -135,6 +135,30 @@ impl std::error::Error for ResultHandlerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             ResultHandlerError::ExpectationMismatch(mismatch) => Some(mismatch),
+        }
+    }
+}
+
+/// Why a transaction cannot be broadcast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidTx {
+    /// The sender signature is missing.
+    MissingSignature,
+
+    /// The transaction has a relayer, but the relayer signature is missing.
+    MissingRelayerSignature,
+}
+
+impl fmt::Display for InvalidTx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InvalidTx::MissingSignature => write!(f, "the transaction is not signed"),
+            InvalidTx::MissingRelayerSignature => {
+                write!(
+                    f,
+                    "the relayed transaction is missing the relayer signature"
+                )
+            }
         }
     }
 }

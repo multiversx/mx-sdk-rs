@@ -117,15 +117,15 @@ fn validate_chain_id(
     Ok(())
 }
 
-/// Dispatches a transaction loaded from a file (`send`, `sign`, `relay`), according to `settings`.
-///
-/// Connects to the gateway only if the transaction is sent.
 /// Parses a bech32 address argument.
 pub(super) fn parse_bech32_address(address: &str) -> Result<Bech32Address, InteractorError> {
     Bech32Address::try_from_bech32_string(address.to_owned())
         .map_err(|e| InteractorError::Setup(anyhow!("invalid address {address}: {e}")))
 }
 
+/// Dispatches a transaction loaded from a file (`send`, `sign`, `relay`), according to `settings`.
+///
+/// Connects to the gateway only if the transaction is sent.
 pub(super) async fn dispatch_loaded_tx(
     tx: Transaction,
     gateway_proxy: &str,

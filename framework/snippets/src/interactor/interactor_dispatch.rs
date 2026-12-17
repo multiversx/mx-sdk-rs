@@ -10,8 +10,8 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, ResultHandlerError, TxInterrupted, TxOutputFile, TxOutputTarget,
-    TxReport,
+    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxOutputFile,
+    TxOutputTarget, TxReport,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -218,14 +218,10 @@ where
 
 fn check_ready_to_send(transaction: &Transaction) -> Result<(), DispatchError> {
     if transaction.signature.is_none() {
-        return Err(DispatchError::InvalidTx(
-            "transaction is not signed; sign it before broadcasting".to_owned(),
-        ));
+        return Err(DispatchError::InvalidTx(InvalidTx::MissingSignature));
     }
     if transaction.relayer.is_some() && transaction.relayer_signature.is_none() {
-        return Err(DispatchError::InvalidTx(
-            "relayed transaction is missing relayer signature; use `tx relay` to add it".to_owned(),
-        ));
+        return Err(DispatchError::InvalidTx(InvalidTx::MissingRelayerSignature));
     }
     Ok(())
 }
