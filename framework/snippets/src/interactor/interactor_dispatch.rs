@@ -1,5 +1,4 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
-use anyhow::Context;
 use multiversx_sdk::{
     chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
@@ -21,7 +20,7 @@ where
 {
     /// Serialize a value to JSON with 4-space indentation (matching mxpy output).
     pub fn to_json_pretty<T: Serialize>(value: &T) -> anyhow::Result<String> {
-        to_json_pretty(value)
+        super::tx_output_file::to_json_pretty(value).map_err(anyhow::Error::from)
     }
 
     fn print_tx_url(tx_hash: &str, chain_id: &str, info: &str) {
@@ -229,16 +228,6 @@ fn check_ready_to_send(transaction: &Transaction) -> Result<(), DispatchError> {
         ));
     }
     Ok(())
-}
-
-fn to_json_pretty<T: Serialize>(value: &T) -> anyhow::Result<String> {
-    let mut buf = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-    let mut serializer = serde_json::Serializer::with_formatter(&mut buf, formatter);
-    value
-        .serialize(&mut serializer)
-        .context("failed to serialize transaction")?;
-    String::from_utf8(buf).context("non-UTF8 in serialized JSON")
 }
 
 pub(crate) fn print_tx_results(tx_response: &multiversx_sc_scenario::scenario_model::TxResponse) {

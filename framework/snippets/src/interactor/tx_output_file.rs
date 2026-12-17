@@ -93,7 +93,7 @@ fn tx_opt_deploy_new_address(tx: &Transaction) -> Option<String> {
 }
 
 /// Serialize to JSON with 4-space indentation (matching mxpy output).
-fn to_json_pretty<T: Serialize>(value: &T) -> std::io::Result<String> {
+pub(crate) fn to_json_pretty<T: Serialize>(value: &T) -> std::io::Result<String> {
     let mut buf = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
     let mut serializer = serde_json::Serializer::with_formatter(&mut buf, formatter);
