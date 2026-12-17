@@ -9,14 +9,18 @@ pub struct TxDispatchSettings {
 
     /// `None`: the transaction is not broadcast.
     pub send: Option<TxSendSettings>,
+
+    /// What is printed about the result, once the transaction is executed.
+    pub report: TxReport,
 }
 
-/// Default: send and wait for the result, output not written.
+/// Default: send and wait for the result, output not written, nothing reported.
 impl Default for TxDispatchSettings {
     fn default() -> Self {
         TxDispatchSettings {
             output: TxOutputTarget::NotWritten,
             send: Some(TxSendSettings { wait_result: true }),
+            report: TxReport::default(),
         }
     }
 }
@@ -26,6 +30,19 @@ impl Default for TxDispatchSettings {
 pub struct TxSendSettings {
     /// Wait for the transaction to be processed and retrieve its result.
     pub wait_result: bool,
+}
+
+/// What is printed about the result of an executed transaction.
+///
+/// Independent of the other prints (tx hash, nonce, ...), which are always on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TxReport {
+    /// Nothing is printed. The results are only returned to the caller.
+    #[default]
+    Silent,
+
+    /// Prints whether the transaction succeeded (or why it failed), and its raw results.
+    Results,
 }
 
 /// Where the signed transaction (the [`TxOutputFile`](crate::TxOutputFile) JSON) is written.

@@ -12,6 +12,7 @@ use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U6
 
 use super::{
     DispatchError, ExplorerUrl, ResultHandlerError, TxInterrupted, TxOutputFile, TxOutputTarget,
+    TxReport,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -61,32 +62,14 @@ where
         }
     }
 
-    /// Signs `transaction`, then writes and/or sends it, according to `self.dispatch_settings`,
-    /// and reports the outcome (see [`Self::dispatch_output_and_report`]).
-    pub async fn sign_and_dispatch(&self, mut transaction: Transaction) -> anyhow::Result<()> {
-        self.sign_tx(&mut transaction);
-        let output = TxOutputFile::from_transaction(transaction)?;
-        self.dispatch_output_and_report(output, "transaction").await
-    }
-
-    /// Dispatches a signed transaction according to `self.dispatch_settings`,
-    /// then prints the result, if it was awaited.
-    ///
-    /// Neither a failed transaction nor an interrupt (tx only written, or not awaited) is an error:
-    /// the transaction was dispatched as requested.
-    pub async fn dispatch_output_and_report(
+    /// Signs `transaction`, then dispatches it (see [`Self::dispatch_output`]).
+    pub async fn sign_and_dispatch(
         &self,
-        output: TxOutputFile,
-        info: &str,
-    ) -> anyhow::Result<()> {
-        match self.dispatch_output(output, info).await {
-            Ok(tx_response) => {
-                print_tx_results(&tx_response);
-                Ok(())
-            }
-            Err(DispatchError::Interrupted(_)) => Ok(()),
-            Err(err) => Err(err.into()),
-        }
+        mut transaction: Transaction,
+    ) -> Result<TxResponse, DispatchError> {
+        self.sign_tx(&mut transaction);
+        let output = TxOutputFile::from_transaction(transaction).map_err(std::io::Error::other)?;
+        self.dispatch_output(output, "transaction").await
     }
 
     pub(crate) async fn request_simulate_gas(
@@ -136,12 +119,13 @@ where
     /// 6. Wait for the result.
     /// 7. Save the output (after sending), with the hash and the result.
     ///    This also happens if waiting failed, so that the hash is not lost.
-    /// 8. Return the response, which is not checked: that is up to the caller.
+    /// 8. Report the result, if `settings.report` says so, and return the response,
+    ///    which is not checked: that is up to the caller.
     ///
     /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`) run the steps around it:
     /// build, nonce, sign, gas simulation, mock state update before, expectation check and
     /// result handling after.
-    pub(crate) async fn dispatch_output(
+    pub async fn dispatch_output(
         &self,
         mut output: TxOutputFile,
         info: &str,
@@ -186,10 +170,11 @@ where
 
         // 8
         let (tx_on_network, return_code) = wait_result.map_err(DispatchError::Gateway)?;
-        Ok(network_response::parse_tx_response(
-            tx_on_network,
-            return_code,
-        ))
+        let tx_response = network_response::parse_tx_response(tx_on_network, return_code);
+        if settings.report == TxReport::Results {
+            print_tx_results(&tx_response);
+        }
+        Ok(tx_response)
     }
 
     /// Dispatches a signed transaction, then checks the response against `expect`.

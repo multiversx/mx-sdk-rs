@@ -6,7 +6,7 @@ use multiversx_sc_snippets::imports::{BytesValue, InteractorIntoSdkTransaction};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
-    build_arg_buffer, create_interactor, load_relayer_for_interactor, load_wallet,
+    build_arg_buffer, create_interactor, finish_dispatch, load_relayer_for_interactor, load_wallet,
 };
 use crate::cli::cli_args_tx::DeployArgs;
 
@@ -52,5 +52,5 @@ pub async fn tx_deploy(args: &DeployArgs) -> Result<()> {
         println!("new contract address: {contract_address}");
     }
 
-    interactor.sign_and_dispatch(tx).await
+    finish_dispatch(interactor.sign_and_dispatch(tx).await)
 }

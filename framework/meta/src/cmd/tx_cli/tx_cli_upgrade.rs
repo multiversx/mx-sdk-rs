@@ -8,8 +8,7 @@ use multiversx_sc_snippets::imports::{
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
-    build_arg_buffer, create_interactor, load_relayer_for_interactor, load_wallet,
-    report_dispatch_result,
+    build_arg_buffer, create_interactor, finish_dispatch, load_relayer_for_interactor, load_wallet,
 };
 use crate::cli::cli_args_tx::UpgradeArgs;
 
@@ -48,5 +47,5 @@ pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<()> {
         .dispatch()
         .await;
 
-    report_dispatch_result(result)
+    finish_dispatch(result)
 }

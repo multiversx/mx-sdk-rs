@@ -6,7 +6,7 @@ use multiversx_sc_snippets::imports::{Bech32Address, InteractorIntoSdkTransactio
 
 use crate::cli::cli_args_tx::NewArgs;
 use crate::cmd::tx_cli::tx_cli_common::{
-    create_interactor, load_relayer_for_interactor, load_wallet,
+    create_interactor, finish_dispatch, load_relayer_for_interactor, load_wallet,
 };
 
 use super::parse_payments::parse_all_payment_args;
@@ -40,7 +40,7 @@ pub async fn tx_new(args: &NewArgs) -> Result<()> {
     }
     interactor.set_tx_nonce_update_sender(&mut tx).await;
 
-    interactor.sign_and_dispatch(tx).await
+    finish_dispatch(interactor.sign_and_dispatch(tx).await)
 }
 
 // ---------------------------------------------------------------------------

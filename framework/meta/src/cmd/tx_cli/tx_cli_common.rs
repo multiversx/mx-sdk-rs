@@ -6,7 +6,7 @@ use multiversx_sc_snippets::{
     TxDispatchSettings, TxOutputFile,
     imports::{
         BytesValue, DispatchError, Interactor, InterpretableFrom, InterpreterContext,
-        ManagedArgBuffer, ManagedBuffer, ManagedVec, StaticApi,
+        ManagedArgBuffer, ManagedBuffer, StaticApi,
     },
     sdk::data::transaction::Transaction,
 };
@@ -96,31 +96,17 @@ pub(super) async fn dispatch_loaded_tx(
     }
     let interactor = interactor.with_dispatch_settings(settings);
     let output = TxOutputFile::from_transaction(tx)?;
-    interactor
-        .dispatch_output_and_report(output, "transaction")
-        .await
+    let result = interactor.dispatch_output(output, "transaction").await;
+    finish_dispatch(result)
 }
 
-/// Reports the outcome of a `dispatch()`.
+/// Ends a dispatch: neither a failed transaction nor an interrupt (tx only written, or not awaited)
+/// is an error, the transaction was dispatched as requested.
 ///
-/// Neither a failed transaction nor an interrupt (tx only written, or not awaited) is an error:
-/// the transaction was dispatched as requested.
-pub(super) fn report_dispatch_result(
-    result: Result<ManagedVec<StaticApi, ManagedBuffer<StaticApi>>, DispatchError>,
-) -> Result<()> {
+/// The result was already printed by the interactor (`TxReport::Results`).
+pub(super) fn finish_dispatch<T>(result: Result<T, DispatchError>) -> Result<()> {
     match result {
-        Ok(results) => {
-            println!("Transaction successful.");
-            for (index, result) in results.iter().enumerate() {
-                println!("Result[{index}]: 0x{}", hex::encode(result.to_vec()));
-            }
-            Ok(())
-        }
-        Err(DispatchError::Interrupted(_)) => Ok(()),
-        Err(DispatchError::TxFailed(status)) => {
-            println!("Transaction failed: {status}");
-            Ok(())
-        }
+        Ok(_) | Err(DispatchError::Interrupted(_) | DispatchError::TxFailed(_)) => Ok(()),
         Err(err) => Err(err.into()),
     }
 }

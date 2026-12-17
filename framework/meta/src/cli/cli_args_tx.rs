@@ -1,5 +1,5 @@
 use clap::{Args, Subcommand};
-use multiversx_sc_snippets::{TxDispatchSettings, TxOutputTarget, TxSendSettings};
+use multiversx_sc_snippets::{TxDispatchSettings, TxOutputTarget, TxReport, TxSendSettings};
 use std::path::PathBuf;
 
 pub use super::cli_args_sender::{RelayerArgs, SenderArgs};
@@ -368,5 +368,6 @@ fn dispatch_settings(
     TxDispatchSettings {
         output: TxOutputTarget::file_or_stdout(outfile),
         send: send.then_some(TxSendSettings { wait_result }),
+        report: TxReport::Results,
     }
 }
