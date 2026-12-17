@@ -50,7 +50,7 @@ where
 
         match self.request_simulate_gas(&transaction).await {
             Ok(gas) => {
-                println!("Gas simulation for the SC transfer: {gas}.");
+                eprintln!("Gas simulation for the SC transfer: {gas}.");
                 log::info!("Gas simulation for the SC transfer: {gas}.");
                 gas
             }

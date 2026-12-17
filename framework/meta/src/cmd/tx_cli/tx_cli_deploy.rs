@@ -42,9 +42,9 @@ pub async fn tx_deploy(args: &DeployArgs) -> Result<(), InteractorError> {
     let contract_address = compute_new_address_bech32(&tx.sender, tx.nonce);
 
     if let Some(ex) = &interactor.explorer_url {
-        println!("new contract: {}", ex.address_url(&contract_address));
+        eprintln!("new contract: {}", ex.address_url(&contract_address));
     } else {
-        println!("new contract address: {contract_address}");
+        eprintln!("new contract address: {contract_address}");
     }
 
     interactor.sign_and_dispatch(tx).await?;

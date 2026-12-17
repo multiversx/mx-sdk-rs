@@ -25,9 +25,9 @@ where
 
     fn print_tx_url(tx_hash: &str, chain_id: &str, info: &str) {
         if let Some(explorer_url) = ExplorerUrl::from_chain_id(chain_id) {
-            println!("{info}: {}", explorer_url.tx_url(tx_hash));
+            eprintln!("{info}: {}", explorer_url.tx_url(tx_hash));
         } else {
-            println!("{info} tx hash: {tx_hash}");
+            eprintln!("{info} tx hash: {tx_hash}");
         }
     }
 
@@ -94,7 +94,7 @@ where
             .request_simulate_gas(transaction)
             .await
             .map_err(DispatchError::Gateway)?;
-        println!("Gas simulation for the {info}: {sim_result}.");
+        eprintln!("Gas simulation for the {info}: {sim_result}.");
         let Some(sim_gas) = sim_result.gas_used() else {
             return Err(DispatchError::Simulate(sim_result));
         };
@@ -228,12 +228,12 @@ fn check_ready_to_send(transaction: &Transaction) -> Result<(), DispatchError> {
 
 pub(crate) fn print_tx_results(tx_response: &multiversx_sc_scenario::scenario_model::TxResponse) {
     if tx_response.tx_error.is_success() {
-        println!("Transaction successful.");
+        eprintln!("Transaction successful.");
     } else {
-        println!("Transaction failed: {}", tx_response.tx_error);
+        eprintln!("Transaction failed: {}", tx_response.tx_error);
     }
     for (index, result) in tx_response.out.iter().enumerate() {
-        println!("Result[{index}]: 0x{}", hex::encode(result));
+        eprintln!("Result[{index}]: 0x{}", hex::encode(result));
     }
 }
 

@@ -63,7 +63,7 @@ impl TxOutputFile {
     pub fn save_output(&self, target: &TxOutputTarget) -> std::io::Result<()> {
         self.write_output(target)?;
         if let TxOutputTarget::File(path) = target {
-            println!("Transaction saved to {}", path.display());
+            eprintln!("Transaction saved to {}", path.display());
         }
         Ok(())
     }

@@ -439,7 +439,7 @@ where
         let reader = BufReader::new(file);
 
         serde_json::from_reader(reader).unwrap_or_else(|_| {
-            println!("Failed to parse state file; returning an empty list of accounts");
+            eprintln!("Failed to parse state file; returning an empty list of accounts");
             Vec::new()
         })
     }

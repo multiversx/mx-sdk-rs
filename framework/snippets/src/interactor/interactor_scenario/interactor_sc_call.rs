@@ -46,7 +46,7 @@ where
 
         if let Some(token_identifier) = sc_call_step.response().new_issued_token_identifier.clone()
         {
-            println!("token identifier: {}", token_identifier);
+            eprintln!("token identifier: {}", token_identifier);
             let set_state_step = SetStateStep::new().new_token_identifier(token_identifier);
 
             self.pre_runners.run_set_state_step(&set_state_step);
@@ -74,12 +74,12 @@ where
     async fn sc_call_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
         match self.request_simulate_gas(transaction).await {
             Ok(gas) => {
-                println!("Gas simulation for the SC call: {gas}.");
+                eprintln!("Gas simulation for the SC call: {gas}.");
                 log::info!("Gas simulation for the SC call: {gas}.");
                 gas
             }
             Err(err) => {
-                println!("Gas simulation error: {err}");
+                eprintln!("Gas simulation error: {err}");
                 log::error!("Gas simulation error: {err}");
                 simulate_gas_sc_call_err_message(&err);
                 process::exit(1)

@@ -35,6 +35,7 @@ pub struct TxSendSettings {
 /// What is printed about the result of an executed transaction.
 ///
 /// Independent of the other prints (tx hash, nonce, ...), which are always on.
+/// All of them go to stderr: stdout only carries data, such as the transaction JSON.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TxReport {
     /// Nothing is printed. The results are only returned to the caller.

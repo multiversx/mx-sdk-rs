@@ -89,9 +89,9 @@ where
         if let Some(new_address) = sc_deploy_step.response().new_deployed_address.clone() {
             let new_address_bech32 = Bech32Address::encode_address(self.get_hrp(), new_address);
             if let Some(ex) = &self.explorer_url {
-                println!("new contract: {}", ex.address_url(&new_address_bech32));
+                eprintln!("new contract: {}", ex.address_url(&new_address_bech32));
             } else {
-                println!("new contract address: {new_address_bech32}");
+                eprintln!("new contract address: {new_address_bech32}");
             }
 
             let set_state_step = SetStateStep::new().new_address(
@@ -110,12 +110,12 @@ where
     async fn sc_deploy_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
         match self.request_simulate_gas(transaction).await {
             Ok(gas) => {
-                println!("Gas simulation for the SC deploy: {gas}.");
+                eprintln!("Gas simulation for the SC deploy: {gas}.");
                 log::info!("Gas simulation for the SC deploy: {gas}.");
                 gas
             }
             Err(err) => {
-                println!("Gas simulation error: {err}");
+                eprintln!("Gas simulation error: {err}");
                 log::error!("Gas simulation error: {err}");
                 simulate_gas_deploy_err_message(&err);
                 process::exit(1)

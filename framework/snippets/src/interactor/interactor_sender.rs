@@ -86,7 +86,7 @@ where
 
         // set tx nonce
         transaction.nonce = nonce;
-        println!("-- tx nonce: {}", transaction.nonce);
+        eprintln!("-- tx nonce: {}", transaction.nonce);
 
         // update
         let sender = self
@@ -98,11 +98,11 @@ where
 
     pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
         if let Some(nonce) = self.override_next_tx_nonce.take() {
-            println!("sender's overridden nonce: {nonce}");
+            eprintln!("sender's overridden nonce: {nonce}");
             nonce
         } else {
             let nonce = self.recall_nonce(sender_address).await;
-            println!("sender's recalled nonce: {nonce}");
+            eprintln!("sender's recalled nonce: {nonce}");
             nonce
         }
     }
