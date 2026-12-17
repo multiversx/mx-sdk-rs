@@ -10,6 +10,7 @@ mod heap_h256;
 mod shard_config;
 mod shard_id;
 mod time;
+pub mod tx_model;
 
 pub use address::Address;
 pub use bls_key::BLSKey;

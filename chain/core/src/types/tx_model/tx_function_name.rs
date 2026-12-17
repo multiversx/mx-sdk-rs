@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use alloc::{borrow::Cow, string::String, vec::Vec};
 
 const TX_FUNC_NAME_UTF8_ERROR: &str = "error converting function name to utf-8";
 
@@ -96,5 +96,17 @@ impl TxFunctionName {
 impl core::fmt::Display for TxFunctionName {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+impl PartialEq<str> for TxFunctionName {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for TxFunctionName {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
     }
 }

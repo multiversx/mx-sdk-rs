@@ -5,6 +5,8 @@ use multiversx_chain_vm::{
     host::context::result_values_to_string,
 };
 
+use multiversx_sc::chain_core::types::ReturnCode;
+
 use super::{CheckLog, CheckLogs, Log, TxExpect, TxResponse};
 use crate::scenario_model::Checkable;
 
@@ -56,9 +58,25 @@ impl TxExpect {
     ///
     /// Gas and refund are not checked. Returns the first mismatch found.
     pub fn check_response(&self, tx_response: &TxResponse) -> Result<(), TxExpectMismatch> {
-        let status = &tx_response.tx_error.status;
-        let message = &tx_response.tx_error.message;
+        self.check_status_out_message(
+            tx_response.tx_error.status,
+            &tx_response.tx_error.message,
+            &tx_response.out,
+        )?;
+        if self.logs.is_star() {
+            return Ok(());
+        }
+        let logs: Vec<&Log> = tx_response.logs.iter().collect();
+        self.check_logs(&logs)
+    }
 
+    /// Checks everything except the logs.
+    pub fn check_status_out_message(
+        &self,
+        status: ReturnCode,
+        message: &str,
+        out: &[Vec<u8>],
+    ) -> Result<(), TxExpectMismatch> {
         if !self.status.check(status.as_u64()) {
             return Err(TxExpectMismatch::new(
                 "status",
@@ -67,63 +85,64 @@ impl TxExpect {
             ));
         }
 
-        if !self.out.check(tx_response.out.as_slice()) {
+        if !self.out.check(out) {
             return Err(TxExpectMismatch::new(
                 "out",
                 format!("[{}]", self.out_to_string()),
-                format!("[{}]", result_values_to_string(&tx_response.out)),
+                format!("[{}]", result_values_to_string(out)),
             ));
         }
 
-        if !self.message.check(message.as_str()) {
+        if !self.message.check(message) {
             return Err(TxExpectMismatch::new(
                 "message",
                 self.message.to_string(),
-                message.clone(),
+                message.to_owned(),
             ));
         }
 
-        check_logs(&self.logs, &tx_response.logs)
-    }
-}
-
-fn check_logs(expected_logs: &CheckLogs, actual_logs: &[Log]) -> Result<(), TxExpectMismatch> {
-    let CheckLogs::List(expected_logs) = expected_logs else {
-        return Ok(());
-    };
-
-    if actual_logs.len() < expected_logs.list.len() {
-        return Err(TxExpectMismatch::logs(
-            "too few logs".to_string(),
-            expected_logs.list.len().to_string(),
-            actual_logs.len().to_string(),
-        ));
+        Ok(())
     }
 
-    for (index, actual_log) in actual_logs.iter().enumerate() {
-        match expected_logs.list.get(index) {
-            Some(expected_log) => {
-                if let Err(reason) = check_log(actual_log, expected_log) {
-                    return Err(TxExpectMismatch::logs(
-                        format!("{reason}, log index {index}"),
-                        expected_log_to_string(expected_log),
-                        actual_log_to_string(actual_log),
-                    ));
+    /// Checks the logs. Does nothing if the expectation does not list logs.
+    pub fn check_logs(&self, actual_logs: &[&Log]) -> Result<(), TxExpectMismatch> {
+        let CheckLogs::List(expected_logs) = &self.logs else {
+            return Ok(());
+        };
+
+        if actual_logs.len() < expected_logs.list.len() {
+            return Err(TxExpectMismatch::logs(
+                "too few logs".to_string(),
+                expected_logs.list.len().to_string(),
+                actual_logs.len().to_string(),
+            ));
+        }
+
+        for (index, actual_log) in actual_logs.iter().enumerate() {
+            match expected_logs.list.get(index) {
+                Some(expected_log) => {
+                    if let Err(reason) = check_log(actual_log, expected_log) {
+                        return Err(TxExpectMismatch::logs(
+                            format!("{reason}, log index {index}"),
+                            expected_log_to_string(expected_log),
+                            actual_log_to_string(actual_log),
+                        ));
+                    }
                 }
-            }
-            None => {
-                if !expected_logs.more_allowed_at_end {
-                    return Err(TxExpectMismatch::logs(
-                        format!("unexpected log, log index {index}"),
-                        "no more logs".to_string(),
-                        actual_log_to_string(actual_log),
-                    ));
+                None => {
+                    if !expected_logs.more_allowed_at_end {
+                        return Err(TxExpectMismatch::logs(
+                            format!("unexpected log, log index {index}"),
+                            "no more logs".to_string(),
+                            actual_log_to_string(actual_log),
+                        ));
+                    }
                 }
             }
         }
-    }
 
-    Ok(())
+        Ok(())
+    }
 }
 
 fn check_log(actual_log: &Log, expected_log: &CheckLog) -> Result<(), &'static str> {

@@ -88,7 +88,7 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
             .iter()
             .map(|event| Log {
                 address: event.address.address.clone(),
-                endpoint: event.identifier.clone(),
+                endpoint: event.identifier.clone().into(),
                 topics: extract_topics(event),
                 data: extract_data(event),
             })

@@ -1,4 +1,3 @@
-mod log;
 mod log_check;
 mod logs_check;
 mod tx_call;
@@ -14,9 +13,9 @@ mod tx_transfer;
 mod tx_validator_reward;
 mod typed_response;
 
-pub use self::log::*;
 pub use log_check::*;
 pub use logs_check::*;
+pub use multiversx_sc::chain_core::types::tx_model::Log;
 pub use tx_call::*;
 pub use tx_deploy::*;
 pub use tx_esdt::*;
