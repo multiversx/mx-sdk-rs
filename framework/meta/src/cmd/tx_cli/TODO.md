@@ -9,7 +9,7 @@ for *network errors*, but the pending-transaction branch (`_ => { continue; }`) 
 forever with no deadline — so `--wait-result` can hang indefinitely on a stuck tx.
 
 **Fix:** add `--timeout <seconds>` to `TxArgs`, store it in `TxSendSettings`, and apply it in
-`InteractorBase::wait_for_tx_result` (step 6 of `dispatch_output`), wrapping the call with
+`InteractorBase::wait_for_tx_result` (step 6 of `dispatch_signed_tx`), wrapping the call with
 `tokio::time::timeout`.
 
 ---
@@ -21,7 +21,7 @@ transaction to the proxy's simulation endpoint and returns cost/execution info
 without committing state.
 
 **Fix:** add `--simulate` to `TxArgs` and a simulate option to `TxDispatchSettings`;
-in `dispatch_output`, simulate instead of broadcasting (step 4), then save the output.
+in `dispatch_signed_tx`, simulate instead of broadcasting (step 4), then save the output.
 
 ---
 

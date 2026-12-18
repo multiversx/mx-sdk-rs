@@ -106,24 +106,26 @@ where
     ///
     /// 1. Not sending: write the transaction, return [`DispatchError::Interrupted`].
     /// 2. Check that the transaction is ready to be broadcast.
-    /// 3. Save the output (before sending), so that the signed tx survives a broadcast failure.
+    /// 3. Save the output file (before sending), so that the signed tx survives a broadcast failure.
     /// 4. Broadcast.
-    /// 5. Not waiting for the result: save the output with the hash, return `Interrupted`.
+    /// 5. Not waiting for the result: save the output file with the hash, return `Interrupted`.
     /// 6. Wait for the result.
-    /// 7. Save the output (after sending), with the hash and the result.
+    /// 7. Save the output file (after sending), with the hash and the result.
     ///    This also happens if waiting failed, so that the hash is not lost.
     /// 8. Report the result, if `settings.report` says so, and return the response,
     ///    which is not checked: that is up to the caller.
     ///
-    /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`) run the steps around it:
-    /// build, nonce, sign, gas simulation, mock state update before, expectation check and
-    /// result handling after.
-    pub(crate) async fn dispatch_output(
+    /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`, the CLI) run the steps
+    /// around it: build, nonce, sign, gas simulation, mock state update before, expectation check
+    /// ([`Self::dispatch_and_check`]) and result handling after.
+    pub(crate) async fn dispatch_signed_tx(
         &self,
-        mut output: TxOutputFile,
+        transaction: &Transaction,
         info: &str,
     ) -> Result<TxResponse, DispatchError> {
         let settings = &self.dispatch_settings;
+        let mut output =
+            TxOutputFile::from_transaction(transaction.clone()).map_err(std::io::Error::other)?;
 
         // 1
         let Some(send) = &settings.send else {
@@ -132,7 +134,7 @@ where
         };
 
         // 2
-        check_ready_to_send(&output.emitted_transaction)?;
+        check_ready_to_send(transaction)?;
 
         // 3
         if matches!(settings.output, TxOutputTarget::File(_)) {
@@ -141,7 +143,7 @@ where
 
         // 4
         let tx_hash = self
-            .broadcast_transaction(&output.emitted_transaction, info)
+            .broadcast_transaction(transaction, info)
             .await
             .map_err(DispatchError::Gateway)?;
         output.emitted_transaction_hash = tx_hash.clone();
@@ -174,16 +176,14 @@ where
     ///
     /// The part of the algorithm that is the same for SC calls, deploys, transfers and the CLI.
     /// A failed transaction is an error, unless `expect` says otherwise.
-    /// See [`Self::dispatch_output`] for the steps.
+    /// See [`Self::dispatch_signed_tx`] for the steps.
     pub async fn dispatch_and_check(
         &self,
         transaction: &Transaction,
         info: &str,
         expect: Option<&TxExpect>,
     ) -> Result<TxResponse, DispatchError> {
-        let output =
-            TxOutputFile::from_transaction(transaction.clone()).map_err(std::io::Error::other)?;
-        let tx_response = self.dispatch_output(output, info).await?;
+        let tx_response = self.dispatch_signed_tx(transaction, info).await?;
         check_tx_expect(expect, &tx_response)?;
         Ok(tx_response)
     }
