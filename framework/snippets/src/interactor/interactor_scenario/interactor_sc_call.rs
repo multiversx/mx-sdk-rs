@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_sc_call_err_message;
-use crate::{DispatchError, InteractorBase};
+use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{ScCallStep, SetStateStep, TxCall},
@@ -32,15 +32,19 @@ where
         sc_call_step: &mut ScCallStep,
     ) -> Result<(), DispatchError> {
         let mut transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await;
-        self.apply_simulated_gas(&mut transaction, &mut sc_call_step.tx.gas_limit, "SC call")
-            .await?;
+        self.apply_simulated_gas(
+            &mut transaction,
+            &mut sc_call_step.tx.gas_limit,
+            TxKind::ScCall,
+        )
+        .await?;
 
         if self.is_sending() {
             self.pre_runners.run_sc_call_step(sc_call_step);
         }
 
         let tx_response = self
-            .dispatch_and_check(&transaction, "sc call", sc_call_step.expect.as_ref())
+            .dispatch_and_check(&transaction, TxKind::ScCall, sc_call_step.expect.as_ref())
             .await?;
         sc_call_step.save_response(tx_response);
 

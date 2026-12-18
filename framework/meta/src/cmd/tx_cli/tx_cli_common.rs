@@ -3,7 +3,7 @@ use std::fs;
 use anyhow::{Context, Result, anyhow};
 use multiversx_sc::imports::Bech32Address;
 use multiversx_sc_snippets::{
-    TxDispatchSettings,
+    TxDispatchSettings, TxKind,
     imports::{
         BytesValue, Interactor, InteractorError, InterpretableFrom, InterpreterContext,
         ManagedArgBuffer, ManagedBuffer, StaticApi, TxExpect,
@@ -140,7 +140,7 @@ pub(super) async fn dispatch_loaded_tx(
     }
     interactor
         .with_dispatch_settings(settings)
-        .dispatch_and_check(&tx, "transaction", Some(&TxExpect::ok()))
+        .dispatch_and_check(&tx, TxKind::Other, Some(&TxExpect::ok()))
         .await?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_deploy_err_message;
-use crate::{DispatchError, InteractorBase};
+use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     imports::Bech32Address,
     mandos_system::ScenarioRunner,
@@ -72,7 +72,7 @@ where
         self.apply_simulated_gas(
             &mut transaction,
             &mut sc_deploy_step.tx.gas_limit,
-            "SC deploy",
+            TxKind::ScDeploy,
         )
         .await?;
 
@@ -81,7 +81,11 @@ where
         }
 
         let tx_response = self
-            .dispatch_and_check(&transaction, "sc deploy", sc_deploy_step.expect.as_ref())
+            .dispatch_and_check(
+                &transaction,
+                TxKind::ScDeploy,
+                sc_deploy_step.expect.as_ref(),
+            )
             .await?;
         sc_deploy_step.save_response(tx_response);
 

@@ -10,7 +10,7 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxOutputFile,
+    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxKind, TxOutputFile,
     TxOutputTarget, TxReport,
 };
 
@@ -23,11 +23,11 @@ where
         super::tx_output_file::to_json_pretty(value).map_err(anyhow::Error::from)
     }
 
-    fn print_tx_url(tx_hash: &str, chain_id: &str, info: &str) {
+    fn print_tx_url(tx_hash: &str, chain_id: &str, kind: TxKind) {
         if let Some(explorer_url) = ExplorerUrl::from_chain_id(chain_id) {
-            eprintln!("{info}: {}", explorer_url.tx_url(tx_hash));
+            eprintln!("{kind}: {}", explorer_url.tx_url(tx_hash));
         } else {
-            eprintln!("{info} tx hash: {tx_hash}");
+            eprintln!("{kind} tx hash: {tx_hash}");
         }
     }
 
@@ -35,12 +35,11 @@ where
     ///
     /// Returns the transaction hash reported by the gateway. On success, logs the hash and
     /// prints its explorer URL when `transaction.chain_id` is supported; otherwise prints the
-    /// hash. On failure, logs and prints the gateway error before returning it with `info` as
-    /// context.
+    /// hash. On failure, logs and prints the gateway error before returning it, labelled with `kind`.
     pub async fn broadcast_transaction(
         &self,
         transaction: &Transaction,
-        info: &str,
+        kind: TxKind,
     ) -> anyhow::Result<String> {
         let result = self
             .proxy()
@@ -48,12 +47,12 @@ where
             .await;
         match result {
             Ok(tx_hash) => {
-                log::info!("{info} tx hash: {tx_hash}");
-                Self::print_tx_url(&tx_hash, &transaction.chain_id, info);
+                log::info!("{kind} tx hash: {tx_hash}");
+                Self::print_tx_url(&tx_hash, &transaction.chain_id, kind);
                 Ok(tx_hash)
             }
             Err(err) => {
-                let error = anyhow::anyhow!("{info} error: {err}");
+                let error = anyhow::anyhow!("{kind} error: {err}");
                 eprintln!("{error}");
                 log::error!("{error}");
                 Err(error)
@@ -67,7 +66,7 @@ where
         mut transaction: Transaction,
     ) -> Result<TxResponse, DispatchError> {
         self.sign_tx(&mut transaction);
-        self.dispatch_and_check(&transaction, "transaction", Some(&TxExpect::ok()))
+        self.dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
             .await
     }
 
@@ -77,7 +76,7 @@ where
         &self,
         transaction: &mut Transaction,
         gas_limit: &mut U64Value,
-        info: &str,
+        kind: TxKind,
     ) -> Result<(), DispatchError> {
         if !SimulateGas::is_mandos_simulate_gas_marker(gas_limit) {
             return Ok(());
@@ -88,7 +87,7 @@ where
             .request(SimulateTxRequest(&*transaction))
             .await
             .map_err(DispatchError::Gateway)?;
-        eprintln!("Gas simulation for the {info}: {sim_result}.");
+        eprintln!("Gas simulation for the {kind}: {sim_result}.");
         let Some(sim_gas) = sim_result.gas_used() else {
             return Err(DispatchError::Simulate(sim_result));
         };
@@ -121,7 +120,7 @@ where
     pub(crate) async fn dispatch_signed_tx(
         &self,
         transaction: &Transaction,
-        info: &str,
+        kind: TxKind,
     ) -> Result<TxResponse, DispatchError> {
         let settings = &self.dispatch_settings;
         let mut output =
@@ -143,7 +142,7 @@ where
 
         // 4
         let tx_hash = self
-            .broadcast_transaction(transaction, info)
+            .broadcast_transaction(transaction, kind)
             .await
             .map_err(DispatchError::Gateway)?;
         output.emitted_transaction_hash = tx_hash.clone();
@@ -180,10 +179,10 @@ where
     pub async fn dispatch_and_check(
         &self,
         transaction: &Transaction,
-        info: &str,
+        kind: TxKind,
         expect: Option<&TxExpect>,
     ) -> Result<TxResponse, DispatchError> {
-        let tx_response = self.dispatch_signed_tx(transaction, info).await?;
+        let tx_response = self.dispatch_signed_tx(transaction, kind).await?;
         check_tx_expect(expect, &tx_response)?;
         Ok(tx_response)
     }

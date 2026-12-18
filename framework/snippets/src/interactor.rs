@@ -9,6 +9,7 @@ mod interactor_error;
 mod interactor_scenario;
 mod interactor_sender;
 mod interactor_tx;
+mod tx_kind;
 mod tx_output_file;
 
 pub use explorer_url::ExplorerUrl;
@@ -22,4 +23,5 @@ pub use interactor_dns::*;
 pub use interactor_error::InteractorError;
 pub use interactor_sender::*;
 pub use interactor_tx::*;
+pub use tx_kind::TxKind;
 pub use tx_output_file::TxOutputFile;

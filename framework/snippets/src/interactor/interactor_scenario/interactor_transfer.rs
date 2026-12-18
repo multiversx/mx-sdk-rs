@@ -1,7 +1,7 @@
 use std::process;
 
 use super::error_message::simulate_gas_transfer_err_message;
-use crate::{DispatchError, InteractorBase};
+use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{TransferStep, TxExpect},
@@ -39,7 +39,7 @@ where
         }
 
         let tx_response = self
-            .dispatch_and_check(&transaction, "transfer", Some(&TxExpect::ok()))
+            .dispatch_and_check(&transaction, TxKind::Transfer, Some(&TxExpect::ok()))
             .await?;
 
         self.post_runners.run_transfer_step(transfer_step);
