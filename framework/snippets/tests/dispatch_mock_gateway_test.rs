@@ -1,0 +1,279 @@
+//! Dispatch behaviour that depends on the gateway responses, against a mock gateway.
+
+use std::cell::{Cell, RefCell};
+
+use multiversx_sc_snippets::{
+    DispatchError, InteractorBase, TxDispatchSettings, TxSendSettings,
+    sdk::{
+        data::transaction::Transaction,
+        gateway::{GatewayAsyncService, GatewayRequest},
+        wallet::Wallet,
+    },
+    test_wallets,
+};
+
+const TX_HASH: &str = "4c554d060e1b489d403759e445c4a4d80b0daa5a8eceafc7b9093eb8a7dd4b7a";
+const ACCOUNT_NONCE: u64 = 5;
+
+/// How the mock answers the transaction status polling.
+#[derive(Clone, Copy)]
+enum Polling {
+    /// Every poll fails, as in a gateway outage.
+    Outage,
+    /// The transaction is executed successfully; its info does not contain the hash.
+    SuccessWithoutHash,
+}
+
+struct MockGateway {
+    account_nonce: Cell<u64>,
+    polling: Cell<Polling>,
+    fail_broadcast: Cell<bool>,
+    sent_nonces: RefCell<Vec<u64>>,
+}
+
+impl GatewayAsyncService for MockGateway {
+    type Instant = ();
+
+    fn from_uri(_uri: &str) -> Self {
+        MockGateway {
+            account_nonce: Cell::new(ACCOUNT_NONCE),
+            polling: Cell::new(Polling::Outage),
+            fail_broadcast: Cell::new(false),
+            sent_nonces: RefCell::new(Vec::new()),
+        }
+    }
+
+    async fn request<G>(&self, request: G) -> anyhow::Result<G::Result>
+    where
+        G: GatewayRequest,
+    {
+        let endpoint = request.get_endpoint();
+        let json = match endpoint.as_str() {
+            "network/config" => serde_json::json!({
+                "error": "", "code": "successful",
+                "data": { "config": {
+                    "erd_chain_id": "local-testnet", "erd_denomination": 18,
+                    "erd_gas_per_data_byte": 1500, "erd_latest_tag_software_version": "",
+                    "erd_meta_consensus_group_size": 1, "erd_min_gas_limit": 50000,
+                    "erd_min_gas_price": 1000000000, "erd_min_transaction_version": 1,
+                    "erd_num_metachain_nodes": 1, "erd_num_nodes_in_shard": 1,
+                    "erd_num_shards_without_meta": 1, "erd_round_duration": 6000,
+                    "erd_shard_consensus_group_size": 1, "erd_start_time": 0
+                }}
+            }),
+            "transaction/send" => {
+                anyhow::ensure!(!self.fail_broadcast.get(), "broadcast refused");
+                let tx = serde_json::to_value(request.get_payload())?;
+                self.sent_nonces
+                    .borrow_mut()
+                    .push(tx["nonce"].as_u64().unwrap());
+                serde_json::json!({ "error": "", "code": "successful", "data": { "txHash": TX_HASH } })
+            }
+            endpoint if endpoint.starts_with("address/") => serde_json::json!({
+                "error": "", "code": "successful",
+                "data": { "account": {
+                    "address": endpoint.trim_start_matches("address/"), "nonce": self.account_nonce.get(),
+                    "balance": "0", "username": "", "code": ""
+                }}
+            }),
+            endpoint if endpoint.ends_with("/process-status") => match self.polling.get() {
+                Polling::Outage => anyhow::bail!("gateway unavailable: {endpoint}"),
+                Polling::SuccessWithoutHash => serde_json::json!({
+                    "error": "", "code": "successful",
+                    "data": { "status": "success", "reason": "" }
+                }),
+            },
+            endpoint if endpoint.starts_with("transaction/") => serde_json::json!({
+                "error": "", "code": "successful",
+                "data": { "transaction": {
+                    "type": "normal", "nonce": ACCOUNT_NONCE, "round": 1, "epoch": 1, "value": "0",
+                    "receiver": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                    "sender": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                    "gasPrice": 1000000000, "gasLimit": 50000, "sourceShard": 0,
+                    "destinationShard": 0, "processingTypeOnDestination": "MoveBalance",
+                    "status": "success"
+                }}
+            }),
+            endpoint => anyhow::bail!("unexpected request: {endpoint}"),
+        };
+        request.process_json(serde_json::from_value(json)?)
+    }
+
+    async fn sleep(&self, _millis: u64) {}
+
+    fn now(&self) -> Self::Instant {}
+
+    fn elapsed_seconds(&self, _instant: &Self::Instant) -> f32 {
+        0.0
+    }
+}
+
+async fn mock_interactor() -> InteractorBase<MockGateway> {
+    InteractorBase::<MockGateway>::empty()
+        .with_connection("mock")
+        .await
+}
+
+fn alice_wallet() -> Wallet {
+    test_wallets::alice()
+}
+
+fn transfer_from_alice() -> Transaction {
+    let alice = alice_wallet().to_address().to_bech32_default();
+    serde_json::from_value(serde_json::json!({
+        "nonce": 0, "value": "0", "receiver": alice, "sender": alice,
+        "gasPrice": 1000000000, "gasLimit": 50000, "chainID": "local-testnet", "version": 1
+    }))
+    .unwrap()
+}
+
+/// Sets the nonce, signs and dispatches a transfer from alice; returns the nonce it got.
+async fn dispatch_transfer(
+    interactor: &mut InteractorBase<MockGateway>,
+) -> Result<u64, DispatchError> {
+    let mut tx = transfer_from_alice();
+    interactor.set_tx_nonce(&mut tx).await;
+    let nonce = tx.nonce;
+    interactor.sign_and_dispatch(tx).await?;
+    Ok(nonce)
+}
+
+fn not_waiting() -> TxDispatchSettings {
+    TxDispatchSettings {
+        send: Some(TxSendSettings { wait_result: false }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn result_timeout_is_not_a_failed_tx() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+
+    match dispatch_transfer(&mut interactor).await {
+        Err(DispatchError::ResultTimeout { tx_hash }) => assert_eq!(tx_hash, TX_HASH),
+        other => panic!("expected ResultTimeout, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn response_hash_from_broadcast() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().polling.set(Polling::SuccessWithoutHash);
+
+    let mut tx = transfer_from_alice();
+    interactor.set_tx_nonce(&mut tx).await;
+    let tx_response = interactor.sign_and_dispatch(tx).await.unwrap();
+
+    let tx_hash = tx_response
+        .tx_hash
+        .expect("the broadcast hash should be filled in");
+    assert_eq!(hex::encode(tx_hash.as_bytes()), TX_HASH);
+}
+
+/// Transactions not awaited are still pending: the next ones get the next nonces, not the network one.
+#[tokio::test]
+async fn pending_txs_reserve_nonces() {
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    interactor.register_wallet(alice_wallet()).await;
+
+    for _ in 0..3 {
+        let err = dispatch_transfer(&mut interactor).await.unwrap_err();
+        assert!(err.is_interrupted());
+    }
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1, ACCOUNT_NONCE + 2]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
+}
+
+/// Once the network nonce is ahead of the last sent one (e.g. other transactions from the same wallet), it is used.
+#[tokio::test]
+async fn network_nonce_ahead_of_last_sent() {
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    interactor.register_wallet(alice_wallet()).await;
+
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+    interactor.proxy().account_nonce.set(ACCOUNT_NONCE + 10);
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 10]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 10));
+}
+
+fn last_sent_nonce(interactor: &InteractorBase<MockGateway>) -> Option<u64> {
+    interactor.sender_map[&alice_wallet().to_address()].last_sent_nonce
+}
+
+/// Transactions that were not broadcast do not reserve nonces.
+#[tokio::test]
+async fn unsent_txs_reserve_no_nonce() {
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(TxDispatchSettings {
+            send: None,
+            ..Default::default()
+        });
+    interactor.register_wallet(alice_wallet()).await;
+
+    // write only
+    assert_eq!(dispatch_transfer(&mut interactor).await.ok(), None);
+    assert_eq!(dispatch_transfer(&mut interactor).await.ok(), None);
+
+    // failed broadcast
+    interactor.dispatch_settings = not_waiting();
+    interactor.proxy().fail_broadcast.set(true);
+    let err = dispatch_transfer(&mut interactor).await.unwrap_err();
+    assert!(matches!(err, DispatchError::Gateway(_)), "{err}");
+
+    interactor.proxy().fail_broadcast.set(false);
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE));
+}
+
+/// Batches start after the last sent nonce, and record their own.
+#[tokio::test]
+async fn batch_continues_after_last_sent() {
+    use multiversx_sc_snippets::imports::Bech32Address;
+
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    let alice: Bech32Address = interactor.register_wallet(alice_wallet()).await.into();
+
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    interactor.dispatch_settings = TxDispatchSettings::default();
+    interactor.proxy().polling.set(Polling::SuccessWithoutHash);
+    let mut buffer = interactor.homogenous_call_buffer();
+    for _ in 0..2 {
+        buffer.push_tx(|tx| {
+            tx.from(&alice)
+                .to(&alice)
+                .raw_call("ping")
+                .gas(5_000_000u64)
+        });
+    }
+    let _: Vec<()> = buffer.run().await;
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1, ACCOUNT_NONCE + 2]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
+}

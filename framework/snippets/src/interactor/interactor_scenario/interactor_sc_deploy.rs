@@ -1,39 +1,43 @@
 use std::process;
 
-use super::error_message::{deploy_err_message, simulate_gas_deploy_err_message};
-use crate::{InteractorBase, SimulateGas, network_response};
+use super::error_message::simulate_gas_deploy_err_message;
+use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     imports::Bech32Address,
     mandos_system::ScenarioRunner,
     scenario_model::{ScDeployStep, SetStateStep},
 };
-use multiversx_sdk::{
-    data::transaction::Transaction, gateway::SimulateTxRequest, utils::base64_encode,
-};
-use multiversx_sdk::{
-    gateway::{GatewayAsyncService, SendTxRequest},
-    retrieve_tx_on_network,
-};
+use multiversx_sdk::chain_core::std::base64_encode;
+use multiversx_sdk::chain_core::types::GasResult;
+use multiversx_sdk::data::transaction::Transaction;
+use multiversx_sdk::data::transaction::{TransactionOptions, TransactionVersion};
+use multiversx_sdk::gateway::{GatewayAsyncService, SimulateTxRequest};
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
     pub(crate) fn sc_deploy_to_blockchain_tx(&self, sc_deploy_step: &ScDeployStep) -> Transaction {
-        let hrp = self.network_config.address_hrp.clone();
+        let hrp = self.network_config().address_hrp;
 
         Transaction {
             nonce: 0,
             value: sc_deploy_step.tx.egld_value.value.to_string(),
-            sender: sc_deploy_step.tx.from.to_address().to_bech32(&hrp),
-            receiver: Bech32Address::zero(&hrp),
+            sender: sc_deploy_step.tx.from.to_address().to_bech32(hrp),
+            receiver: Bech32Address::zero(hrp),
             gas_price: self.gas_price,
             gas_limit: sc_deploy_step.tx.gas_limit.value,
             data: Some(base64_encode(sc_deploy_step.tx.to_tx_data())),
             signature: None,
-            chain_id: self.network_config.chain_id.clone(),
-            version: self.network_config.min_transaction_version,
-            options: 0,
+            chain_id: self.network_config().chain_id.clone(),
+            version: TransactionVersion::V2,
+            options: Some(TransactionOptions::SIGN_WITH_HASH),
+            relayer: sc_deploy_step
+                .tx
+                .relayer
+                .as_ref()
+                .map(|a| a.to_address().to_bech32(hrp)),
+            relayer_signature: None,
         }
     }
 
@@ -41,97 +45,81 @@ where
         &mut self,
         sc_deploy_step: &ScDeployStep,
     ) -> Transaction {
-        let sender_address = &sc_deploy_step.tx.from.value;
         let mut transaction = self.sc_deploy_to_blockchain_tx(sc_deploy_step);
-        self.set_tx_nonce_update_sender(sender_address, &mut transaction)
-            .await;
-        self.sign_tx(sender_address, &mut transaction);
+        // Set relayer field before signing — it is included in the signing bytes.
+        self.set_tx_nonce(&mut transaction).await;
+        self.sign_tx(&mut transaction);
 
         transaction
     }
 
-    async fn launch_sc_deploy(&mut self, transaction: &Transaction) -> String {
-        let tx_hash_result = self.proxy.request(SendTxRequest(transaction)).await;
-
-        match tx_hash_result {
-            Ok(tx_hash) => {
-                log::info!("sc deploy tx hash: {tx_hash}");
-                if let Some(ex) = &self.explorer_url {
-                    println!("sc deploy: {}", ex.tx_url(&tx_hash));
-                } else {
-                    println!("sc deploy tx hash: {tx_hash}");
-                }
-                tx_hash
-            }
-            Err(err) => {
-                println!("sc deploy error: {err}");
-                log::error!("sc deploy error: {err}");
-                deploy_err_message(&err);
-                process::exit(1)
-            }
+    /// Dispatches the SC deploy according to `self.dispatch_settings`, panics on any error.
+    pub async fn sc_deploy(&mut self, sc_deploy_step: &mut ScDeployStep) {
+        if let Err(err) = self.sc_deploy_dispatch(sc_deploy_step).await {
+            panic!("SC deploy: {err}");
         }
     }
 
-    pub async fn sc_deploy(&mut self, sc_deploy_step: &mut ScDeployStep) {
+    /// Signs the SC deploy, then writes and/or sends it, according to `self.dispatch_settings`.
+    ///
+    /// If the result is awaited, it is checked against the step expectation,
+    /// then saved in the step, for the result handlers to process.
+    pub async fn sc_deploy_dispatch(
+        &mut self,
+        sc_deploy_step: &mut ScDeployStep,
+    ) -> Result<(), DispatchError> {
         let mut transaction = self.sc_deploy_to_blockchain_signed_tx(sc_deploy_step).await;
+        self.apply_simulated_gas(
+            &mut transaction,
+            &mut sc_deploy_step.tx.gas_limit,
+            TxKind::ScDeploy,
+        )
+        .await?;
 
-        if SimulateGas::is_mandos_simulate_gas_marker(&sc_deploy_step.tx.gas_limit) {
-            let sim_gas = self.sc_deploy_simulate_transaction(&transaction).await;
-            let gas = SimulateGas::adjust_simulated_gas(sim_gas);
-            sc_deploy_step.tx.gas_limit = gas.into();
-            transaction.gas_limit = gas;
-
-            // sign again, because gas changed
-            let sender_address = &sc_deploy_step.tx.from.value;
-            self.sign_tx(sender_address, &mut transaction);
+        if self.is_sending() {
+            self.pre_runners.run_sc_deploy_step(sc_deploy_step);
         }
 
-        self.pre_runners.run_sc_deploy_step(sc_deploy_step);
+        let tx_response = self
+            .dispatch_and_check(
+                &transaction,
+                TxKind::ScDeploy,
+                sc_deploy_step.expect.as_ref(),
+            )
+            .await?;
+        sc_deploy_step.save_response(tx_response);
 
-        let tx_hash = self.launch_sc_deploy(&transaction).await;
+        // missing if the deploy failed, and a result handler accepted that
+        if let Some(new_address) = sc_deploy_step.response().new_deployed_address.clone() {
+            let new_address_bech32 = Bech32Address::encode_address(self.get_hrp(), new_address);
+            if let Some(ex) = &self.explorer_url {
+                eprintln!("new contract: {}", ex.address_url(&new_address_bech32));
+            } else {
+                eprintln!("new contract address: {new_address_bech32}");
+            }
 
-        self.generate_blocks_until_tx_processed(&tx_hash)
-            .await
-            .unwrap();
-        let (tx, return_code) = retrieve_tx_on_network(&self.proxy, tx_hash.clone())
-            .await
-            .expect("failed to fetch transaction result");
-
-        let addr = sc_deploy_step.tx.from.clone();
-        let nonce = tx.nonce;
-        sc_deploy_step.save_response(network_response::parse_tx_response(tx, return_code));
-
-        let new_address = sc_deploy_step
-            .response()
-            .new_deployed_address
-            .clone()
-            .unwrap();
-        let new_address_bech32 = Bech32Address::encode_address(self.get_hrp(), new_address);
-
-        let set_state_step = SetStateStep::new().new_address(addr, nonce, &new_address_bech32);
-
-        if let Some(ex) = &self.explorer_url {
-            println!("new contract: {}", ex.address_url(&new_address_bech32));
-        } else {
-            println!("new contract address: {new_address_bech32}");
+            let set_state_step = SetStateStep::new().new_address(
+                sc_deploy_step.tx.from.clone(),
+                transaction.nonce,
+                &new_address_bech32,
+            );
+            self.pre_runners.run_set_state_step(&set_state_step);
+            self.post_runners.run_set_state_step(&set_state_step);
         }
-        self.pre_runners.run_set_state_step(&set_state_step);
-        self.post_runners.run_set_state_step(&set_state_step);
 
         self.post_runners.run_sc_deploy_step(sc_deploy_step);
+        Ok(())
     }
 
-    async fn sc_deploy_simulate_transaction(&mut self, transaction: &Transaction) -> u64 {
-        let gas_result = self.proxy.request(SimulateTxRequest(transaction)).await;
-
-        match gas_result {
+    async fn sc_deploy_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
+        match self.proxy().request(SimulateTxRequest(transaction)).await {
             Ok(gas) => {
-                println!("Gas simulation for the SC deploy: {gas} units.");
-                log::info!("Gas simulation for the SC deploy: {gas} units.");
+                eprintln!("Gas simulation for the SC deploy: {gas}.");
+                log::info!("Gas simulation for the SC deploy: {gas}.");
                 gas
             }
             Err(err) => {
-                println!("Gas simulation error: {err}");
+                eprintln!("Gas simulation error: {err}");
                 log::error!("Gas simulation error: {err}");
                 simulate_gas_deploy_err_message(&err);
                 process::exit(1)
@@ -139,7 +127,7 @@ where
         }
     }
 
-    pub async fn sc_deploy_simulate(&mut self, sc_deploy_step: &ScDeployStep) -> u64 {
+    pub async fn sc_deploy_simulate(&mut self, sc_deploy_step: &ScDeployStep) -> GasResult {
         let transaction = self.sc_deploy_to_blockchain_signed_tx(sc_deploy_step).await;
         self.sc_deploy_simulate_transaction(&transaction).await
     }

@@ -1,11 +1,13 @@
 use crate::{
     data::transaction::{ApiLogs, ApiTransactionResult, Events, LogData},
     gateway::{GetTxInfo, GetTxProcessStatus},
-    utils::base64_encode,
 };
 use anyhow::{Context, Result};
 use log::info;
-use multiversx_chain_core::{std::Bech32Address, types::ReturnCode};
+use multiversx_chain_core::{
+    std::{Bech32Address, base64_encode},
+    types::ReturnCode,
+};
 
 use crate::gateway::GatewayAsyncService;
 
@@ -77,7 +79,7 @@ pub async fn retrieve_tx_on_network<GatewayProxy: GatewayAsyncService>(
     }
 
     // retries have been exhausted
-    println!(
+    log::warn!(
         "Fetching transaction failed and retries exhausted, returning default transaction. Total elapsed time: {:?}s",
         proxy.elapsed_seconds(&start_time)
     );
@@ -154,6 +156,7 @@ fn create_tx_failed(error_message: &str) -> ApiTransactionResult {
             identifier: LOG_IDENTIFIER_SIGNAL_ERROR.to_string(),
             topics: vec![String::new(), base64_encode(error_message.as_bytes())],
             data: LogData::default(),
+            additional_data: None,
         }],
     };
 

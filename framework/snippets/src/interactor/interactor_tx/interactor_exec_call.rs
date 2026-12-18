@@ -11,16 +11,18 @@ use multiversx_sc_scenario::{
     scenario::tx_to_step::TxToStep,
     scenario_model::{ScCallStep, TxResponse},
 };
-use multiversx_sdk::{data::transaction::Transaction, gateway::GatewayAsyncService};
-
-use crate::InteractorBase;
-
-use super::{
-    InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction, InteractorPrepareAsync,
-    InteractorRunAsync, InteractorSimulateGasAsync,
+use multiversx_sdk::{
+    chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
-async fn run_async_call<'w, GatewayProxy, From, To, Payment, Gas, RH>(
+use crate::{DispatchError, InteractorBase};
+
+use super::{
+    InteractorDispatchAsync, InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction,
+    InteractorPrepareAsync, InteractorRunAsync, InteractorSimulateGasAsync,
+};
+
+async fn dispatch_async_call<'w, GatewayProxy, From, To, Payment, Gas, RH>(
     tx: Tx<
         InteractorEnvExec<'w, GatewayProxy>,
         From,
@@ -30,7 +32,7 @@ async fn run_async_call<'w, GatewayProxy, From, To, Payment, Gas, RH>(
         FunctionCall<StaticApi>,
         RH,
     >,
-) -> <RH::ListReturns as NestedTupleFlatten>::Unpacked
+) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, DispatchError>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -41,8 +43,12 @@ where
     RH::ListReturns: NestedTupleFlatten,
 {
     let mut step_wrapper = tx.tx_to_step();
-    step_wrapper.env.world.sc_call(&mut step_wrapper.step).await;
-    step_wrapper.process_result()
+    step_wrapper
+        .env
+        .world
+        .sc_call_dispatch(&mut step_wrapper.step)
+        .await?;
+    Ok(step_wrapper.process_result())
 }
 
 async fn simulate_gas_async_call<'w, GatewayProxy, From, To, Payment, Gas, RH>(
@@ -55,7 +61,7 @@ async fn simulate_gas_async_call<'w, GatewayProxy, From, To, Payment, Gas, RH>(
         FunctionCall<StaticApi>,
         RH,
     >,
-) -> u64
+) -> GasResult
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -85,8 +91,28 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    fn run(self) -> impl std::future::Future<Output = Self::Result> {
-        run_async_call(self)
+    async fn run(self) -> Self::Result {
+        dispatch_async_call(self)
+            .await
+            .unwrap_or_else(|err| panic!("SC call: {err}"))
+    }
+}
+
+impl<'w, GatewayProxy, From, To, Payment, Gas, RH> InteractorDispatchAsync
+    for Tx<InteractorEnvExec<'w, GatewayProxy>, From, To, Payment, Gas, FunctionCall<StaticApi>, RH>
+where
+    GatewayProxy: GatewayAsyncService,
+    From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
+    To: TxToSpecified<InteractorEnvExec<'w, GatewayProxy>>,
+    Payment: TxPayment<InteractorEnvExec<'w, GatewayProxy>>,
+    Gas: TxGas<InteractorEnvExec<'w, GatewayProxy>>,
+    RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
+    RH::ListReturns: NestedTupleFlatten,
+{
+    type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
+
+    fn dispatch(self) -> impl std::future::Future<Output = Result<Self::Result, DispatchError>> {
+        dispatch_async_call(self)
     }
 }
 
@@ -110,16 +136,18 @@ where
     }
 }
 
-impl<'w, GatewayProxy, From, To, Payment, RH> InteractorSimulateGasAsync
-    for Tx<InteractorEnvExec<'w, GatewayProxy>, From, To, Payment, (), FunctionCall<StaticApi>, RH>
+/// If a gas limit is set, it acts as an upper bound for the simulation.
+impl<'w, GatewayProxy, From, To, Payment, Gas, RH> InteractorSimulateGasAsync
+    for Tx<InteractorEnvExec<'w, GatewayProxy>, From, To, Payment, Gas, FunctionCall<StaticApi>, RH>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
     To: TxToSpecified<InteractorEnvExec<'w, GatewayProxy>>,
     Payment: TxPayment<InteractorEnvExec<'w, GatewayProxy>>,
+    Gas: TxGas<InteractorEnvExec<'w, GatewayProxy>>,
     RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
 {
-    fn simulate_gas(self) -> impl std::future::Future<Output = u64> {
+    fn simulate_gas(self) -> impl std::future::Future<Output = GasResult> {
         simulate_gas_async_call(self)
     }
 }

@@ -1,7 +1,11 @@
 use std::process::Command;
 
 use multiversx_sc_meta_lib::tools::find_current_workspace;
-use multiversx_sc_snippets::{Interactor, imports::Bech32Address, test_wallets};
+use multiversx_sc_snippets::{
+    Interactor,
+    imports::{Bech32Address, ESDTSystemSCAddress},
+    test_wallets,
+};
 use multiversx_sdk::wallet::Wallet;
 use serial_test::serial;
 
@@ -11,8 +15,19 @@ const CHAIN_SIMULATOR_CHAIN_ID: &str = "chain";
 /// 0.1 EGLD in the smallest denomination (10^17).
 const TRANSFER_AMOUNT: u128 = 100_000_000_000_000_000;
 
+/// 100 EGLD, the amount senders get funded automatically
+/// on interactor/sc-meta CLI + chain simulator.
+const FUND_AMOUNT: u128 = 100_000_000_000_000_000_000;
+
 /// Minimum gas for a plain EGLD transfer.
 const GAS_LIMIT: u64 = 50_000;
+
+struct AdderTestContext<'a> {
+    sc_meta_bin: &'a str,
+    wasm_path: &'a std::path::Path,
+    wallet_pem_path: &'a std::path::Path,
+    wallet_address: &'a str,
+}
 
 /// Deploys the adder contract, calls `add`, and verifies `getSum` returns the expected value.
 /// Mirrors the deploy / add / getSum flow from the adder snippets.sh.
@@ -32,25 +47,55 @@ async fn test_adder_deploy_add_get_sum() {
 
     let sc_meta_bin = env!("CARGO_BIN_EXE_sc-meta");
 
+    let wallet = Wallet::from_pem_file(&wallet_pem_path).unwrap();
+    let wallet_address = wallet
+        .to_address()
+        .to_bech32_default()
+        .to_bech32_str()
+        .to_owned();
+    let context = AdderTestContext {
+        sc_meta_bin,
+        wasm_path: &wasm_path,
+        wallet_pem_path: &wallet_pem_path,
+        wallet_address: &wallet_address,
+    };
+
+    // Connect to the chain simulator, generate some initial blocks.
     let interactor = Interactor::new(CHAIN_SIMULATOR_URL)
         .await
         .use_chain_simulator(true);
-
-    let wallet = Wallet::from_pem_file(&wallet_pem_path).unwrap();
-    let wallet_address = wallet.to_address().to_bech32_default();
-    interactor.send_user_funds(&wallet_address).await.unwrap();
-
     interactor.generate_blocks(10).await.unwrap();
 
-    // ── deploy ────────────────────────────────────────────────────────────────
-    let deploy_output = Command::new(sc_meta_bin)
+    let contract_address = deploy_adder(&context, &outfile_deploy);
+    call_adder(&context, &contract_address, &outfile_call, 5);
+    assert_eq!(query_sum(&context, &contract_address), vec!["05"]);
+
+    upgrade_adder(&context, &contract_address, &outfile_upgrade);
+    assert_eq!(query_sum(&context, &contract_address), vec!["0a"]);
+
+    let relayer_pem_path = test_artefacts_dir.join("s1mon.pem");
+    let outfile_call_relayed = outfiles_dir.join("adder-call-relayed-cs.interaction.json");
+
+    generate_test_wallet(context.sc_meta_bin, "s1mon", &relayer_pem_path);
+    call_adder_relayed(
+        &context,
+        &contract_address,
+        &relayer_pem_path,
+        &outfile_call_relayed,
+        "3",
+    );
+    assert_eq!(query_sum(&context, &contract_address), vec!["0d"]);
+}
+
+fn deploy_adder(context: &AdderTestContext<'_>, outfile: &std::path::Path) -> String {
+    let output = Command::new(context.sc_meta_bin)
         .args([
             "tx",
             "deploy",
             "--bytecode",
-            wasm_path.to_str().unwrap(),
+            context.wasm_path.to_str().unwrap(),
             "--pem",
-            wallet_pem_path.to_str().unwrap(),
+            context.wallet_pem_path.to_str().unwrap(),
             "--proxy",
             CHAIN_SIMULATOR_URL,
             "--chain",
@@ -60,67 +105,64 @@ async fn test_adder_deploy_add_get_sum() {
             "--arguments",
             "0",
             "--send",
+            "--wait-result",
             "--outfile",
-            outfile_deploy.to_str().unwrap(),
+            outfile.to_str().unwrap(),
         ])
         .output()
         .expect("failed to execute sc-meta tx deploy");
-
     println!(
         "deploy stdout:\n{}",
-        String::from_utf8_lossy(&deploy_output.stdout)
+        String::from_utf8_lossy(&output.stdout)
     );
-    println!(
-        "deploy stderr:\n{}",
-        String::from_utf8_lossy(&deploy_output.stderr)
+    assert!(
+        output.status.success(),
+        "deploy failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    assert!(deploy_output.status.success(), "deploy failed");
 
-    interactor.generate_blocks(10).await.unwrap();
-
-    // Read the deployed contract address from the interaction output file.
-    let outfile_content =
-        std::fs::read_to_string(&outfile_deploy).expect("failed to read deploy outfile");
-    let deploy_json: serde_json::Value =
-        serde_json::from_str(&outfile_content).expect("failed to parse deploy outfile JSON");
-
-    // Verify deterministic deploy fields.
+    let content = std::fs::read_to_string(outfile).expect("failed to read deploy outfile");
+    let json: serde_json::Value =
+        serde_json::from_str(&content).expect("failed to parse deploy outfile JSON");
     assert_eq!(
-        deploy_json["emittedTransaction"]["sender"]
-            .as_str()
-            .unwrap(),
-        wallet_address.to_bech32_str(),
+        json["emittedTransaction"]["sender"].as_str().unwrap(),
+        context.wallet_address,
         "deploy sender mismatch"
     );
     assert_eq!(
-        deploy_json["emittedTransaction"]["receiver"]
-            .as_str()
-            .unwrap(),
+        json["emittedTransaction"]["receiver"].as_str().unwrap(),
         Bech32Address::zero_default_hrp().to_bech32_str(),
         "deploy receiver mismatch"
     );
     assert!(
-        deploy_json["emittedTransactionData"]
+        json["emittedTransactionData"]
             .as_str()
             .unwrap()
             .ends_with("@0500@0500@"),
         "deploy emittedTransactionData does not end with @0500@0500@"
     );
 
-    let contract_address = deploy_json["contractAddress"]
+    let contract_address = json["contractAddress"]
         .as_str()
-        .expect("contractAddress not found in deploy outfile");
-
+        .expect("contractAddress not found in deploy outfile")
+        .to_owned();
     println!("Deployed adder at: {contract_address}");
+    contract_address
+}
 
-    // ── add(5) ────────────────────────────────────────────────────────────────
-    let status = Command::new(sc_meta_bin)
+fn call_adder(
+    context: &AdderTestContext<'_>,
+    contract_address: &str,
+    outfile: &std::path::Path,
+    argument: usize,
+) {
+    let output = Command::new(context.sc_meta_bin)
         .args([
             "tx",
             "call",
             contract_address,
             "--pem",
-            wallet_pem_path.to_str().unwrap(),
+            context.wallet_pem_path.to_str().unwrap(),
             "--proxy",
             CHAIN_SIMULATOR_URL,
             "--chain",
@@ -130,43 +172,40 @@ async fn test_adder_deploy_add_get_sum() {
             "--function",
             "add",
             "--arguments",
-            "5",
+            argument.to_string().as_str(),
             "--send",
+            "--wait-result",
             "--outfile",
-            outfile_call.to_str().unwrap(),
+            outfile.to_str().unwrap(),
         ])
-        .status()
+        .output()
         .expect("failed to execute sc-meta tx call");
+    println!("add stdout:\n{}", String::from_utf8_lossy(&output.stdout));
+    assert!(output.status.success(), "add call failed");
 
-    assert!(status.success(), "add call failed");
-
-    interactor.generate_blocks(10).await.unwrap();
-
-    // Read and verify deterministic call fields.
-    let call_content = std::fs::read_to_string(&outfile_call).expect("failed to read call outfile");
-    let call_json: serde_json::Value =
-        serde_json::from_str(&call_content).expect("failed to parse call outfile JSON");
-
+    let content = std::fs::read_to_string(outfile).expect("failed to read call outfile");
+    let json: serde_json::Value =
+        serde_json::from_str(&content).expect("failed to parse call outfile JSON");
     assert_eq!(
-        call_json["emittedTransaction"]["sender"].as_str().unwrap(),
-        wallet_address.to_bech32_str(),
+        json["emittedTransaction"]["sender"].as_str().unwrap(),
+        context.wallet_address,
         "call sender mismatch"
     );
     assert_eq!(
-        call_json["emittedTransaction"]["receiver"]
-            .as_str()
-            .unwrap(),
+        json["emittedTransaction"]["receiver"].as_str().unwrap(),
         contract_address,
         "call receiver mismatch"
     );
+    let expected_transaction_data = format!("add@{:02x}", argument);
     assert_eq!(
-        call_json["emittedTransactionData"].as_str().unwrap(),
-        "add@05",
+        json["emittedTransactionData"].as_str().unwrap(),
+        expected_transaction_data,
         "call emittedTransactionData mismatch"
     );
+}
 
-    // ── getSum ────────────────────────────────────────────────────────────────
-    let query_output = Command::new(sc_meta_bin)
+fn query_sum(context: &AdderTestContext<'_>, contract_address: &str) -> Vec<String> {
+    let output = Command::new(context.sc_meta_bin)
         .args([
             "tx",
             "query",
@@ -178,94 +217,96 @@ async fn test_adder_deploy_add_get_sum() {
         ])
         .output()
         .expect("failed to execute sc-meta tx query");
+    assert!(output.status.success(), "getSum query failed");
 
-    assert!(query_output.status.success(), "getSum query failed");
-
-    let stdout = String::from_utf8_lossy(&query_output.stdout);
+    let stdout = String::from_utf8_lossy(&output.stdout);
     println!("getSum result: {stdout}");
+    serde_json::from_str(stdout.trim()).expect("failed to parse query output as JSON")
+}
 
-    // The result is a JSON array of hex-encoded values, e.g. ["05"].
-    // 5 decimal = 0x05.
-    let result: Vec<String> =
-        serde_json::from_str(stdout.trim()).expect("failed to parse query output as JSON");
-    assert_eq!(result, vec!["05"], "getSum returned unexpected value");
-
-    // ── upgrade ───────────────────────────────────────────────────────────────
-    let upgrade_output = Command::new(sc_meta_bin)
+fn upgrade_adder(
+    context: &AdderTestContext<'_>,
+    contract_address: &str,
+    outfile: &std::path::Path,
+) {
+    let output = Command::new(context.sc_meta_bin)
         .args([
             "tx",
             "upgrade",
             contract_address,
             "--bytecode",
-            wasm_path.to_str().unwrap(),
+            context.wasm_path.to_str().unwrap(),
             "--pem",
-            wallet_pem_path.to_str().unwrap(),
+            context.wallet_pem_path.to_str().unwrap(),
             "--proxy",
             CHAIN_SIMULATOR_URL,
             "--chain",
             CHAIN_SIMULATOR_CHAIN_ID,
             "--gas-limit",
             "50000000",
+            "--arguments",
+            "10",
             "--send",
+            "--wait-result",
             "--outfile",
-            outfile_upgrade.to_str().unwrap(),
+            outfile.to_str().unwrap(),
         ])
         .output()
         .expect("failed to execute sc-meta tx upgrade");
-
     println!(
         "upgrade stdout:\n{}",
-        String::from_utf8_lossy(&upgrade_output.stdout)
+        String::from_utf8_lossy(&output.stdout)
     );
-    println!(
-        "upgrade stderr:\n{}",
-        String::from_utf8_lossy(&upgrade_output.stderr)
-    );
-    assert!(upgrade_output.status.success(), "upgrade failed");
+    assert!(output.status.success(), "upgrade failed");
 
-    interactor.generate_blocks(10).await.unwrap();
-
-    // Verify the upgrade outfile references the same contract address.
-    let upgrade_content =
-        std::fs::read_to_string(&outfile_upgrade).expect("failed to read upgrade outfile");
-    let upgrade_json: serde_json::Value =
-        serde_json::from_str(&upgrade_content).expect("failed to parse upgrade outfile JSON");
-
+    let content = std::fs::read_to_string(outfile).expect("failed to read upgrade outfile");
+    let json: serde_json::Value =
+        serde_json::from_str(&content).expect("failed to parse upgrade outfile JSON");
     assert_eq!(
-        upgrade_json["emittedTransaction"]["receiver"]
-            .as_str()
-            .unwrap(),
+        json["emittedTransaction"]["receiver"].as_str().unwrap(),
         contract_address,
         "upgrade receiver mismatch"
     );
+}
 
-    // getSum must still return 5 after the upgrade.
-    let query_after_upgrade = Command::new(sc_meta_bin)
+fn call_adder_relayed(
+    context: &AdderTestContext<'_>,
+    contract_address: &str,
+    relayer_pem_path: &std::path::Path,
+    outfile: &std::path::Path,
+    argument: &str,
+) {
+    let output = Command::new(context.sc_meta_bin)
         .args([
             "tx",
-            "query",
+            "call",
             contract_address,
+            "--pem",
+            context.wallet_pem_path.to_str().unwrap(),
+            "--relayer-pem",
+            relayer_pem_path.to_str().unwrap(),
             "--proxy",
             CHAIN_SIMULATOR_URL,
+            "--chain",
+            CHAIN_SIMULATOR_CHAIN_ID,
+            "--gas-limit",
+            "5050000",
             "--function",
-            "getSum",
+            "add",
+            "--arguments",
+            argument,
+            "--send",
+            "--wait-result",
+            "--outfile",
+            outfile.to_str().unwrap(),
         ])
         .output()
-        .expect("failed to execute sc-meta tx query after upgrade");
-
-    assert!(
-        query_after_upgrade.status.success(),
-        "getSum query after upgrade failed"
+        .expect("failed to execute sc-meta tx call (relayed)");
+    println!(
+        "relayed add stdout:\n{}",
+        String::from_utf8_lossy(&output.stdout)
     );
-
-    let stdout_after = String::from_utf8_lossy(&query_after_upgrade.stdout);
-    let result_after: Vec<String> =
-        serde_json::from_str(stdout_after.trim()).expect("failed to parse query output as JSON");
-    assert_eq!(
-        result_after,
-        vec!["05"],
-        "getSum returned unexpected value after upgrade"
-    );
+    assert!(output.status.success(), "relayed add call failed");
 }
 
 /// Sends a small amount of EGLD from Alice to Bob via the `sc-meta tx new` CLI command
@@ -281,37 +322,18 @@ async fn test_egld_transfer_alice_to_bob() {
     let sc_meta_bin = env!("CARGO_BIN_EXE_sc-meta");
 
     // Generate alice.pem via the CLI so the file is not stored in the repo.
-    let status = Command::new(sc_meta_bin)
-        .args([
-            "wallet",
-            "test-wallet",
-            "--name",
-            "alice",
-            "--path",
-            alice_pem_path.to_str().unwrap(),
-        ])
-        .status()
-        .expect("failed to generate alice.pem");
-    assert!(status.success(), "sc-meta wallet test-wallet failed");
+    generate_test_wallet(sc_meta_bin, "alice", &alice_pem_path);
 
     // Connect to the chain simulator.
     let interactor = Interactor::new(CHAIN_SIMULATOR_URL)
         .await
         .use_chain_simulator(true);
+    interactor.generate_blocks(10).await.unwrap();
 
     // Register wallets – `register_wallet` automatically funds each account via
     // the chain simulator's `send_user_funds` endpoint.
     let alice_address = test_wallets::alice().to_address();
     let bob_address = test_wallets::bob().to_address();
-
-    // fund alice
-    interactor
-        .send_user_funds(&alice_address.to_bech32_default())
-        .await
-        .unwrap();
-
-    // Allow the funding transactions to settle.
-    interactor.generate_blocks(10).await.unwrap();
 
     // ── balances before transfer ──────────────────────────────────────────────
     let alice_balance_before: u128 = interactor
@@ -350,14 +372,12 @@ async fn test_egld_transfer_alice_to_bob() {
             "--value",
             &TRANSFER_AMOUNT.to_string(),
             "--send",
+            "--wait-result",
         ])
         .status()
         .expect("failed to execute sc-meta tx new");
 
     assert!(status.success(), "sc-meta tx new command failed");
-
-    // Allow the transfer transaction to settle.
-    interactor.generate_blocks(20).await.unwrap();
 
     // ── balances after transfer ───────────────────────────────────────────────
     let alice_balance_after: u128 = interactor
@@ -384,9 +404,249 @@ async fn test_egld_transfer_alice_to_bob() {
         "Bob's balance did not increase by the expected transfer amount"
     );
 
-    // Alice must have spent at least the transfer amount (gas fees are on top).
+    // Alice was funded automatically by the CLI,
+    // since the chain-simulator config was auto-detected,
+    // hence the additional FUND_AMOUNT.
+    // She must have spent at least the transfer amount (gas fees are on top).
     assert!(
-        alice_balance_before - alice_balance_after >= TRANSFER_AMOUNT,
+        alice_balance_before + FUND_AMOUNT - alice_balance_after >= TRANSFER_AMOUNT,
         "Alice's balance did not decrease by at least the transfer amount"
+    );
+}
+
+fn run_sc_meta(sc_meta_bin: &str, args: &[&str]) -> std::process::Output {
+    let output = Command::new(sc_meta_bin)
+        .args(args)
+        .output()
+        .unwrap_or_else(|err| panic!("failed to execute sc-meta {args:?}: {err}"));
+    println!(
+        "sc-meta {args:?}\nexit: {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    output
+}
+
+fn read_json(path: &std::path::Path) -> serde_json::Value {
+    let content = std::fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+    serde_json::from_str(&content)
+        .unwrap_or_else(|err| panic!("invalid JSON in {}: {err}", path.display()))
+}
+
+/// A few examples of the dispatch settings and exit codes of `sc-meta tx`:
+/// - without `--send`: the signed tx is only written (stdout is a single JSON document), exit 0;
+/// - `tx send` broadcasts a tx written earlier, and saves it with the hash and the result;
+/// - a tx that fails on-chain exits with code 2 (`call`, and `deploy`, which signs the tx itself);
+/// - a relayed tx without relayer signature is rejected before broadcasting, exit 1, with a hint;
+/// - a tx signed for another chain is rejected before broadcasting, exit 1.
+#[tokio::test]
+#[serial]
+#[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
+async fn test_dispatch_modes() {
+    let workspace = find_current_workspace().unwrap();
+    let test_artefacts_dir = workspace.join("framework/meta/tests/cs_tx_cli_test");
+    let alice_pem_path = test_artefacts_dir.join("alice.pem");
+    let outfiles_dir = test_artefacts_dir.join("outfiles");
+    std::fs::create_dir_all(&outfiles_dir).unwrap();
+    let outfile_signed = outfiles_dir.join("dispatch-signed-cs.interaction.json");
+    let outfile_sent = outfiles_dir.join("dispatch-sent-cs.interaction.json");
+    let outfile_relayed = outfiles_dir.join("dispatch-relayed-unsigned-cs.interaction.json");
+    let outfile_devnet = outfiles_dir.join("dispatch-devnet-cs.interaction.json");
+
+    let sc_meta_bin = env!("CARGO_BIN_EXE_sc-meta");
+    generate_test_wallet(sc_meta_bin, "alice", &alice_pem_path);
+
+    let interactor = Interactor::new(CHAIN_SIMULATOR_URL)
+        .await
+        .use_chain_simulator(true);
+    interactor.generate_blocks(10).await.unwrap();
+
+    let bob = test_wallets::bob().to_address().to_bech32_default();
+    let gas_limit = GAS_LIMIT.to_string();
+    let value = TRANSFER_AMOUNT.to_string();
+    let transfer_to_bob = [
+        "tx",
+        "new",
+        "--proxy",
+        CHAIN_SIMULATOR_URL,
+        "--receiver",
+        bob.to_bech32_str(),
+        "--pem",
+        alice_pem_path.to_str().unwrap(),
+        "--gas-limit",
+        &gas_limit,
+        "--value",
+        &value,
+    ];
+
+    // 1. Not sent, no outfile: stdout is exactly the signed tx JSON, informational lines go to stderr.
+    let output = run_sc_meta(sc_meta_bin, &transfer_to_bob);
+    assert_eq!(output.status.code(), Some(0));
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout should be a single JSON document");
+    assert!(json["emittedTransaction"]["signature"].is_string());
+    assert_eq!(json["emittedTransactionHash"], "");
+    assert!(json.get("transactionOnNetwork").is_none());
+
+    // 2. Not sent, written to a file; then broadcast with `tx send`, and saved again with the result.
+    let mut args = transfer_to_bob.to_vec();
+    args.extend(["--outfile", outfile_signed.to_str().unwrap()]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(read_json(&outfile_signed)["emittedTransactionHash"], "");
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_signed.to_str().unwrap(),
+            "--outfile",
+            outfile_sent.to_str().unwrap(),
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let sent = read_json(&outfile_sent);
+    assert_ne!(sent["emittedTransactionHash"], "");
+    assert_eq!(sent["transactionOnNetwork"]["status"], "success");
+
+    // 3. Executed and failed on-chain: exit code 2.
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "call",
+            // calling an unknown function on the ESDT system SC fails on-chain
+            ESDTSystemSCAddress.to_bech32_str(),
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--pem",
+            alice_pem_path.to_str().unwrap(),
+            "--gas-limit",
+            "5000000",
+            "--function",
+            "noSuchFunction",
+            "--send",
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Transaction failed"));
+
+    // Same for the commands that sign the tx themselves (`deploy`, `new`): deploying invalid code fails on-chain.
+    let not_wasm = test_artefacts_dir.join("alice.pem");
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "deploy",
+            "--bytecode",
+            not_wasm.to_str().unwrap(),
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--pem",
+            alice_pem_path.to_str().unwrap(),
+            "--gas-limit",
+            "50000000",
+            "--send",
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+
+    // 4. Relayed, but only the relayer address is given: written without the relayer signature,
+    //    then refused by `tx send` before broadcasting, with a hint.
+    let mut args = transfer_to_bob.to_vec();
+    args.extend([
+        "--relayer",
+        bob.to_bech32_str(),
+        "--outfile",
+        outfile_relayed.to_str().unwrap(),
+    ]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(read_json(&outfile_relayed)["emittedTransaction"]["relayerSignature"].is_null());
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_relayed.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing the relayer signature"));
+    assert!(stderr.contains("sc-meta tx relay"));
+
+    // 5. Signed for devnet (D), then sent to the chain simulator: refused before broadcasting,
+    //    both by `tx sign --send` and by `tx send`.
+    let sign_for_devnet = [
+        "tx",
+        "sign",
+        "--infile",
+        outfile_signed.to_str().unwrap(),
+        "--pem",
+        alice_pem_path.to_str().unwrap(),
+        "--proxy",
+        CHAIN_SIMULATOR_URL,
+        "--chain",
+        "D",
+    ];
+    let mut args = sign_for_devnet.to_vec();
+    args.push("--send");
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("chain ID mismatch: expected D"));
+
+    let mut args = sign_for_devnet.to_vec();
+    args.extend(["--outfile", outfile_devnet.to_str().unwrap()]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        read_json(&outfile_devnet)["emittedTransaction"]["chainID"],
+        "D"
+    );
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_devnet.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("chain ID mismatch: expected D"));
+}
+
+fn generate_test_wallet(sc_meta_bin: &str, name: &str, path: &std::path::Path) {
+    let status = Command::new(sc_meta_bin)
+        .args([
+            "wallet",
+            "test-wallet",
+            "--name",
+            name,
+            "--path",
+            path.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap_or_else(|_| panic!("failed to generate {name}.pem"));
+    assert!(
+        status.success(),
+        "sc-meta wallet test-wallet failed for {name}"
     );
 }

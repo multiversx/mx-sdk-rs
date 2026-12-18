@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::sdk::{data::transaction::Transaction, wallet::Wallet};
 use multiversx_sc_scenario::{imports::Bech32Address, multiversx_sc::types::Address};
+use multiversx_sdk::chain_core::std::Bech32Hrp;
 use multiversx_sdk::data::account::Account;
 use multiversx_sdk::data::esdt::EsdtBalance;
 use multiversx_sdk::gateway::{
@@ -10,12 +11,20 @@ use multiversx_sdk::gateway::{
 
 use crate::InteractorBase;
 
-/// A user account that can sign transactions (a pem is present).
+/// A user account registered as a transaction sender.
+///
+/// Normally its wallet signs the transactions; a wallet with no signer
+/// (see [`Wallet::new_unsigned`]) produces all-zero signatures instead.
 pub struct Sender {
     pub address: Address,
-    pub hrp: String,
+    pub hrp: Bech32Hrp,
     pub wallet: Wallet,
-    pub current_nonce: Option<u64>,
+
+    /// The highest nonce broadcast by this interactor, possibly of a transaction that is still pending.
+    ///
+    /// Only recorded after a successful broadcast. The next nonce is the one after it,
+    /// if that is ahead of the network nonce.
+    pub last_sent_nonce: Option<u64>,
 }
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -24,7 +33,7 @@ where
 {
     pub async fn recall_nonce(&self, address: &Address) -> u64 {
         let account = self
-            .proxy
+            .proxy()
             .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
             .await
             .expect("failed to retrieve account nonce");
@@ -33,14 +42,14 @@ where
     }
 
     pub async fn get_account(&self, address: &Address) -> Account {
-        self.proxy
+        self.proxy()
             .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
             .await
             .expect("failed to retrieve account")
     }
 
     pub async fn get_account_storage(&self, address: &Address) -> HashMap<String, String> {
-        self.proxy
+        self.proxy()
             .request(GetAccountStorageRequest::new(
                 &address.to_bech32(self.get_hrp()),
             ))
@@ -62,7 +71,7 @@ where
     }
 
     pub async fn get_account_esdt(&self, address: &Address) -> HashMap<String, EsdtBalance> {
-        self.proxy
+        self.proxy()
             .request(GetAccountEsdtTokensRequest::new(
                 &address.to_bech32(self.get_hrp()),
             ))
@@ -70,45 +79,140 @@ where
             .expect("failed to retrieve account")
     }
 
-    /// Updates:
-    /// - the transaction with the nonce read from the network
-    /// - the sender's current_nonce
-    pub(crate) async fn set_tx_nonce_update_sender(
-        &mut self,
-        sender_address: &Address,
-        transaction: &mut Transaction,
-    ) {
-        // read
-        let sender = self
-            .sender_map
-            .get(sender_address)
-            .expect("the wallet that was supposed to sign is not registered");
+    /// Sets the transaction nonce: the overridden one, if any,
+    /// otherwise the network nonce, or the one after `last_sent_nonce`, if higher.
+    ///
+    /// Assumes that the transaction sender has already been set.
+    pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
+        let sender_address = transaction.sender.as_address();
 
-        // recall
-        let nonce = self.recall_nonce(&sender.address).await;
-        println!("sender's recalled nonce: {nonce}");
+        let nonce = self.resolve_tx_nonce(sender_address).await;
 
-        // set tx nonce
         transaction.nonce = nonce;
-        println!("-- tx nonce: {}", transaction.nonce);
-
-        // update
-        let sender = self
-            .sender_map
-            .get_mut(sender_address)
-            .expect("the wallet that was supposed to sign is not registered");
-        sender.current_nonce = Some(nonce + 1);
+        eprintln!("-- tx nonce: {}", transaction.nonce);
     }
 
-    pub(crate) fn sign_tx(&self, sender_address: &Address, transaction: &mut Transaction) {
+    pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
+        if let Some(nonce) = self.override_next_tx_nonce.take() {
+            eprintln!("sender's overridden nonce: {nonce}");
+            nonce
+        } else {
+            let recalled = self.recall_nonce(sender_address).await;
+            let after_last_sent = self
+                .sender_map
+                .get(sender_address)
+                .and_then(|sender| sender.last_sent_nonce)
+                .map(|last_sent| last_sent + 1);
+            match after_last_sent {
+                Some(next) if next > recalled => {
+                    eprintln!(
+                        "sender's nonce: {next} (recalled {recalled}, previous transactions still pending)"
+                    );
+                    next
+                }
+                _ => {
+                    eprintln!("sender's recalled nonce: {recalled}");
+                    recalled
+                }
+            }
+        }
+    }
+
+    /// Records the nonce of a broadcast transaction, so that the next transaction from the same sender
+    /// does not reuse it while this one is still pending.
+    ///
+    /// Only call after a successful broadcast: a transaction that was signed but not sent
+    /// (write only, failed broadcast, failed simulation) must leave the network nonce authoritative.
+    pub(crate) fn record_sent_nonce(&mut self, transaction: &Transaction) {
+        if let Some(sender) = self.sender_map.get_mut(transaction.sender.as_address()) {
+            let nonce = transaction.nonce;
+            sender.last_sent_nonce = Some(sender.last_sent_nonce.map_or(nonce, |n| n.max(nonce)));
+        }
+    }
+
+    /// Signs the transaction with the sender's wallet and, if present, the relayer's wallet.
+    ///
+    /// Updates the transaction's `signature` field with the sender's signature and the
+    /// `relayer_signature` field if its wallet is registered. If only a relayer
+    /// address is present, the transaction is left without a relayer signature.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the sender's wallet is not registered.
+    pub fn sign_tx(&self, transaction: &mut Transaction) {
+        self.sign_tx_for_sender(transaction);
+        self.sign_tx_for_relayer(transaction);
+    }
+
+    fn sign_tx_for_sender(&self, transaction: &mut Transaction) {
         // read
         let sender = self
             .sender_map
-            .get(sender_address)
+            .get(transaction.sender.as_address())
             .expect("the wallet that was supposed to sign is not registered");
 
         // sign
-        let signature = sender.wallet.sign_tx(transaction);
-        transaction.signature = Some(hex::encode(signature));
+        let signature = sender
+            .wallet
+            .sign_tx(transaction)
+            .expect("failed to sign transaction");
+        transaction.signature = Some(signature);
+    }
+
+    /// Signs the transaction as the relayer (adds `relayer_signature`).
+    fn sign_tx_for_relayer(&self, transaction: &mut Transaction) {
+        let Some(relayer_address) = &transaction.relayer else {
+            return;
+        };
+        let Some(relayer) = self.sender_map.get(relayer_address.as_address()) else {
+            return;
+        };
+        let sig = relayer
+            .wallet
+            .sign_tx(transaction)
+            .expect("failed to sign as relayer");
+        transaction.relayer_signature = Some(sig);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use multiversx_sc_scenario::{imports::Bech32Address, multiversx_sc::types::Address};
+    use multiversx_sdk::data::transaction::{Transaction, TransactionVersion};
+
+    use crate::Interactor;
+
+    #[tokio::test]
+    async fn nonce_override_does_not_require_a_gateway_connection() {
+        let mut interactor = Interactor::empty();
+        interactor.override_next_tx_nonce = Some(42);
+
+        assert_eq!(interactor.resolve_tx_nonce(&Address::zero()).await, 42);
+        assert_eq!(interactor.override_next_tx_nonce, None);
+    }
+
+    #[test]
+    fn leaves_relayer_signature_empty_when_wallet_is_not_registered() {
+        let interactor = Interactor::empty();
+        let address = Bech32Address::zero_default_hrp();
+        let mut transaction = Transaction {
+            nonce: 0,
+            value: "0".to_owned(),
+            receiver: address.clone(),
+            sender: address.clone(),
+            gas_price: 1_000_000_000,
+            gas_limit: 100_000,
+            data: None,
+            signature: None,
+            chain_id: "D".to_owned(),
+            version: TransactionVersion::V2,
+            options: None,
+            relayer: Some(address),
+            relayer_signature: None,
+        };
+
+        interactor.sign_tx_for_relayer(&mut transaction);
+
+        assert!(transaction.relayer_signature.is_none());
     }
 }

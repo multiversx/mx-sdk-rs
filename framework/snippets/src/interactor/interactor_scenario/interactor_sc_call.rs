@@ -1,54 +1,56 @@
 use std::process;
 
-use super::error_message::{sc_call_err_message, simulate_gas_sc_call_err_message};
-use crate::{InteractorBase, SimulateGas, network_response};
+use super::error_message::simulate_gas_sc_call_err_message;
+use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
-    imports::Bech32Address,
     scenario::ScenarioRunner,
     scenario_model::{ScCallStep, SetStateStep, TxCall},
 };
-use multiversx_sdk::{
-    data::transaction::Transaction, gateway::SimulateTxRequest, utils::base64_encode,
-};
-use multiversx_sdk::{
-    gateway::{GatewayAsyncService, SendTxRequest},
-    retrieve_tx_on_network,
-};
+use multiversx_sdk::chain_core::std::base64_encode;
+use multiversx_sdk::chain_core::types::GasResult;
+use multiversx_sdk::data::transaction::Transaction;
+use multiversx_sdk::data::transaction::{TransactionOptions, TransactionVersion};
+use multiversx_sdk::gateway::{GatewayAsyncService, SimulateTxRequest};
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
+    /// Dispatches the SC call according to `self.dispatch_settings`, panics on any error.
     pub async fn sc_call(&mut self, sc_call_step: &mut ScCallStep) {
+        if let Err(err) = self.sc_call_dispatch(sc_call_step).await {
+            panic!("SC call: {err}");
+        }
+    }
+
+    /// Signs the SC call, then writes and/or sends it, according to `self.dispatch_settings`.
+    ///
+    /// If the result is awaited, it is checked against the step expectation,
+    /// then saved in the step, for the result handlers to process.
+    pub async fn sc_call_dispatch(
+        &mut self,
+        sc_call_step: &mut ScCallStep,
+    ) -> Result<(), DispatchError> {
         let mut transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await;
+        self.apply_simulated_gas(
+            &mut transaction,
+            &mut sc_call_step.tx.gas_limit,
+            TxKind::ScCall,
+        )
+        .await?;
 
-        if SimulateGas::is_mandos_simulate_gas_marker(&sc_call_step.tx.gas_limit) {
-            let sim_gas = self.sc_call_simulate_transaction(&transaction).await;
-            let gas = SimulateGas::adjust_simulated_gas(sim_gas);
-            sc_call_step.tx.gas_limit = gas.into();
-            transaction.gas_limit = gas;
-
-            // sign again, because gas changed
-            let sender_address = &sc_call_step.tx.from.value;
-            self.sign_tx(sender_address, &mut transaction);
+        if self.is_sending() {
+            self.pre_runners.run_sc_call_step(sc_call_step);
         }
 
-        self.pre_runners.run_sc_call_step(sc_call_step);
-
-        let tx_hash = self.launch_sc_call(&transaction).await;
-
-        self.generate_blocks_until_tx_processed(&tx_hash)
-            .await
-            .unwrap();
-        let (tx, return_code) = retrieve_tx_on_network(&self.proxy, tx_hash)
-            .await
-            .expect("failed to fetch transaction result");
-
-        sc_call_step.save_response(network_response::parse_tx_response(tx, return_code));
+        let tx_response = self
+            .dispatch_and_check(&transaction, TxKind::ScCall, sc_call_step.expect.as_ref())
+            .await?;
+        sc_call_step.save_response(tx_response);
 
         if let Some(token_identifier) = sc_call_step.response().new_issued_token_identifier.clone()
         {
-            println!("token identifier: {}", token_identifier);
+            eprintln!("token identifier: {}", token_identifier);
             let set_state_step = SetStateStep::new().new_token_identifier(token_identifier);
 
             self.pre_runners.run_set_state_step(&set_state_step);
@@ -56,56 +58,32 @@ where
         }
 
         self.post_runners.run_sc_call_step(sc_call_step);
+        Ok(())
     }
 
-    pub async fn sc_call_simulate(&mut self, sc_call_step: &ScCallStep) -> u64 {
+    pub async fn sc_call_simulate(&mut self, sc_call_step: &ScCallStep) -> GasResult {
         let transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await;
         self.sc_call_simulate_transaction(&transaction).await
     }
 
     async fn tx_call_to_blockchain_signed_tx(&mut self, sc_call_step: &ScCallStep) -> Transaction {
-        let sender_address = &sc_call_step.tx.from.value;
         let mut transaction = self.tx_call_to_blockchain_tx(&sc_call_step.tx);
-        self.set_tx_nonce_update_sender(sender_address, &mut transaction)
-            .await;
-        self.sign_tx(sender_address, &mut transaction);
+        // Set relayer field before signing — it is included in the signing bytes.
+        self.set_tx_nonce(&mut transaction).await;
+        self.sign_tx(&mut transaction);
 
         transaction
     }
 
-    async fn launch_sc_call(&mut self, transaction: &Transaction) -> String {
-        let tx_hash = self.proxy.request(SendTxRequest(transaction)).await;
-
-        match tx_hash {
-            Ok(tx_hash) => {
-                log::info!("sc call tx hash: {tx_hash}");
-                if let Some(ex) = &self.explorer_url {
-                    println!("sc call: {}", ex.tx_url(&tx_hash));
-                } else {
-                    println!("sc call tx hash: {tx_hash}");
-                }
-                tx_hash
-            }
-            Err(err) => {
-                println!("sc call error: {err}");
-                log::error!("sc call error: {err}");
-                sc_call_err_message(&err);
-                process::exit(1)
-            }
-        }
-    }
-
-    async fn sc_call_simulate_transaction(&mut self, transaction: &Transaction) -> u64 {
-        let result = self.proxy.request(SimulateTxRequest(transaction)).await;
-
-        match result {
+    async fn sc_call_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
+        match self.proxy().request(SimulateTxRequest(transaction)).await {
             Ok(gas) => {
-                println!("Gas simulation for the SC call: {gas} units.");
-                log::info!("Gas simulation for the SC call: {gas} units.");
+                eprintln!("Gas simulation for the SC call: {gas}.");
+                log::info!("Gas simulation for the SC call: {gas}.");
                 gas
             }
             Err(err) => {
-                println!("Gas simulation error: {err}");
+                eprintln!("Gas simulation error: {err}");
                 log::error!("Gas simulation error: {err}");
                 simulate_gas_sc_call_err_message(&err);
                 process::exit(1)
@@ -126,15 +104,20 @@ where
         Transaction {
             nonce: 0,
             value: normalized.egld_value.value.to_string(),
-            sender: Bech32Address::encode_address(hrp, normalized.from.to_address()),
-            receiver: Bech32Address::encode_address(hrp, normalized.to.to_address()),
+            sender: normalized.from.to_address().to_bech32(hrp),
+            receiver: normalized.to.to_address().to_bech32(hrp),
             gas_price: self.gas_price,
             gas_limit: normalized.gas_limit.value,
             data,
             signature: None,
-            chain_id: self.network_config.chain_id.clone(),
-            version: self.network_config.min_transaction_version,
-            options: 0,
+            chain_id: self.network_config().chain_id.clone(),
+            version: TransactionVersion::V2,
+            options: Some(TransactionOptions::SIGN_WITH_HASH),
+            relayer: normalized
+                .relayer
+                .as_ref()
+                .map(|a| a.to_address().to_bech32(hrp)),
+            relayer_signature: None,
         }
     }
 }

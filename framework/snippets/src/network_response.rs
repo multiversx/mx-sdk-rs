@@ -1,6 +1,6 @@
 use crate::sdk::{
+    chain_core::std::base64_decode,
     data::transaction::{ApiLogs, ApiSmartContractResult, ApiTransactionResult, Events},
-    utils::base64_decode,
 };
 use multiversx_sc_scenario::{
     imports::{Address, ESDTSystemSCAddress, ReturnCode},
@@ -18,6 +18,7 @@ pub fn parse_tx_response(tx: ApiTransactionResult, return_code: ReturnCode) -> T
     if !tx_error.is_success() {
         return TxResponse {
             tx_error,
+            logs: process_logs(&tx),
             tx_hash: process_tx_hash(&tx),
             ..Default::default()
         };
@@ -29,9 +30,11 @@ pub fn parse_tx_response(tx: ApiTransactionResult, return_code: ReturnCode) -> T
 fn process_signal_error(tx: &ApiTransactionResult, return_code: ReturnCode) -> TxResponseStatus {
     if let Some(event) = find_log(tx, LOG_IDENTIFIER_SIGNAL_ERROR) {
         if event.topics.len() >= 2 {
-            let error_message = String::from_utf8(base64_decode(&event.topics[1])).expect(
-                "Failed to decode base64-encoded error message from transaction event topic",
-            );
+            let error_message = String::from_utf8(
+                base64_decode(&event.topics[1])
+                    .expect("Failed to base64-decode error message topic"),
+            )
+            .expect("Failed to decode base64-encoded error message from transaction event topic");
             return TxResponseStatus::new(return_code, &error_message);
         }
     }
@@ -86,7 +89,7 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
             .iter()
             .map(|event| Log {
                 address: event.address.address.clone(),
-                endpoint: event.identifier.clone(),
+                endpoint: event.identifier.clone().into(),
                 topics: extract_topics(event),
                 data: extract_data(event),
             })
@@ -96,21 +99,35 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
     Vec::new()
 }
 
+/// The complete data list is in `additionalData`; `data` is only used for older responses, which lack it.
 fn extract_data(event: &Events) -> Vec<Vec<u8>> {
+    if let Some(additional_data) = &event.additional_data {
+        return additional_data
+            .iter()
+            .map(|data_field| decode_log_field(data_field))
+            .collect();
+    }
+
     let mut out: Vec<Vec<u8>> = Vec::new();
     event
         .data
-        .for_each(|data_field| out.push(data_field.to_string().into_bytes()));
+        .for_each(|data_field| out.push(decode_log_field(data_field)));
     out
 }
 
 fn extract_topics(event: &Events) -> Vec<Vec<u8>> {
     event
         .topics
-        .clone()
-        .into_iter()
-        .map(|s| s.into_bytes())
+        .iter()
+        .map(|topic| decode_log_field(topic))
         .collect()
+}
+
+/// The gateway sends log topics and data in base64; the logs in `TxResponse` hold the raw bytes,
+/// as in the Rust VM.
+fn decode_log_field(field: &str) -> Vec<u8> {
+    base64_decode(field)
+        .unwrap_or_else(|err| panic!("failed to base64-decode log field {field:?}: {err}"))
 }
 
 fn process_out_from_log(tx: &ApiTransactionResult) -> Option<Vec<Vec<u8>>> {
@@ -140,7 +157,9 @@ fn process_new_issued_token_identifier(tx: &ApiTransactionResult) -> Option<Stri
     let Some(data) = &tx.data else {
         return None;
     };
-    let original_tx_data = String::from_utf8(base64_decode(data)).unwrap_or_default();
+    let original_tx_data =
+        String::from_utf8(base64_decode(data).expect("Failed to base64-decode tx.data"))
+            .unwrap_or_default();
 
     for scr in tx.smart_contract_results.iter() {
         if scr.sender.address != ESDTSystemSCAddress.to_address() {
@@ -249,7 +268,7 @@ pub fn decode_multi_transfer_data_or_panic(logs: Option<ApiLogs>) -> Option<Vec<
 fn extract_write_log_data(event: &Events) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     event.data.for_each(|data_member| {
-        let decoded_data = String::from_utf8(base64_decode(data_member)).unwrap();
+        let decoded_data = String::from_utf8(base64_decode(data_member).unwrap()).unwrap();
 
         if decoded_data.starts_with('@') {
             let out_content = decode_scr_data_or_panic(decoded_data.as_str());
