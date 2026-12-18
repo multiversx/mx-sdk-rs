@@ -20,10 +20,11 @@ pub struct Sender {
     pub hrp: Bech32Hrp,
     pub wallet: Wallet,
 
-    /// The next nonce, as reserved locally by broadcast transactions that may still be pending.
+    /// The highest nonce broadcast by this interactor, possibly of a transaction that is still pending.
     ///
-    /// Used when it is ahead of the network nonce.
-    pub current_nonce: Option<u64>,
+    /// Only recorded after a successful broadcast. The next nonce is the one after it,
+    /// if that is ahead of the network nonce.
+    pub last_sent_nonce: Option<u64>,
 }
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -79,7 +80,7 @@ where
     }
 
     /// Sets the transaction nonce: the overridden one, if any,
-    /// otherwise the network nonce, or the locally reserved one, if higher (see `current_nonce`).
+    /// otherwise the network nonce, or the one after `last_sent_nonce`, if higher.
     ///
     /// Assumes that the transaction sender has already been set.
     pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
@@ -97,22 +98,35 @@ where
             nonce
         } else {
             let recalled = self.recall_nonce(sender_address).await;
-            let reserved = self
+            let after_last_sent = self
                 .sender_map
                 .get(sender_address)
-                .and_then(|sender| sender.current_nonce);
-            match reserved {
-                Some(reserved) if reserved > recalled => {
+                .and_then(|sender| sender.last_sent_nonce)
+                .map(|last_sent| last_sent + 1);
+            match after_last_sent {
+                Some(next) if next > recalled => {
                     eprintln!(
-                        "sender's nonce: {reserved} (recalled {recalled}, previous transactions still pending)"
+                        "sender's nonce: {next} (recalled {recalled}, previous transactions still pending)"
                     );
-                    reserved
+                    next
                 }
                 _ => {
                     eprintln!("sender's recalled nonce: {recalled}");
                     recalled
                 }
             }
+        }
+    }
+
+    /// Records the nonce of a broadcast transaction, so that the next transaction from the same sender
+    /// does not reuse it while this one is still pending.
+    ///
+    /// Only call after a successful broadcast: a transaction that was signed but not sent
+    /// (write only, failed broadcast, failed simulation) must leave the network nonce authoritative.
+    pub(crate) fn record_sent_nonce(&mut self, transaction: &Transaction) {
+        if let Some(sender) = self.sender_map.get_mut(transaction.sender.as_address()) {
+            let nonce = transaction.nonce;
+            sender.last_sent_nonce = Some(sender.last_sent_nonce.map_or(nonce, |n| n.max(nonce)));
         }
     }
 

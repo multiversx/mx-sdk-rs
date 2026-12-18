@@ -1,5 +1,5 @@
 use super::InteractorStepRef;
-use super::interactor_multi_sc_process::{SenderSet, Txs, update_nonces_and_sign_tx};
+use super::interactor_multi_sc_process::{NextNonces, SenderSet, Txs, set_nonce_and_sign_tx};
 use crate::sdk::data::transaction::Transaction;
 use crate::sdk::gateway::GatewayAsyncService;
 use crate::{
@@ -24,9 +24,9 @@ where
         }
 
         let senders = retrieve_senders(buffer.refs.as_slice());
-        self.recall_senders_nonce(senders).await;
+        let mut next_nonces = self.resolve_senders_nonces(senders).await;
 
-        let txs = self.retrieve_txs(&mut buffer);
+        let txs = self.retrieve_txs(&mut buffer, &mut next_nonces);
         let results = self.process_txs(txs).await;
 
         for (i, sc_call_step) in buffer.refs.iter_mut().enumerate() {
@@ -39,7 +39,11 @@ where
         }
     }
 
-    fn retrieve_txs(&mut self, buffer: &mut StepBuffer<'_>) -> Vec<Transaction> {
+    fn retrieve_txs(
+        &mut self,
+        buffer: &mut StepBuffer<'_>,
+        next_nonces: &mut NextNonces,
+    ) -> Vec<Transaction> {
         let mut txs = Txs::new();
 
         for sc_call_step in &mut buffer.refs {
@@ -47,10 +51,10 @@ where
             let sender_address = &sc_call_step.sender_address().value;
             let sender = self
                 .sender_map
-                .get_mut(sender_address)
+                .get(sender_address)
                 .expect("sender not registered");
 
-            update_nonces_and_sign_tx(&mut transaction, sender);
+            set_nonce_and_sign_tx(&mut transaction, sender, next_nonces);
             txs.push(transaction);
         }
         txs

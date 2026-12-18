@@ -106,7 +106,7 @@ where
     /// 1. Not sending: write the transaction, return [`DispatchError::Interrupted`].
     /// 2. Check that the transaction is ready to be broadcast.
     /// 3. Save the output file (before sending), so that the signed tx survives a broadcast failure.
-    /// 4. Broadcast, then reserve the next sender nonce locally, for transactions not yet executed.
+    /// 4. Broadcast, then record the sent nonce, so the next transaction does not reuse it while this one is pending.
     /// 5. Not waiting for the result: save the output file with the hash, return `Interrupted`.
     /// 6. Wait for the result. If the gateway polling gives up, the outcome is unknown: `ResultTimeout`.
     /// 7. Save the output file (after sending), with the hash and the result.
@@ -146,7 +146,7 @@ where
             .await
             .map_err(DispatchError::Gateway)?;
         output.emitted_transaction_hash = tx_hash.clone();
-        self.reserve_next_nonce(transaction);
+        self.record_sent_nonce(transaction);
 
         // 5
         if !send.wait_result {
@@ -205,22 +205,6 @@ where
     ///
     /// When polling gives up, `retrieve_tx_on_network` returns a made-up failed transaction
     /// with `ReturnCode::NetworkTimeout`. That is not an execution result, so it becomes `ResultTimeout`.
-    /// After a broadcast, the sender's next nonce is reserved locally,
-    /// so that the next transaction does not reuse the nonce of one that is still pending.
-    ///
-    /// Only broadcast transactions reserve nonces: a transaction that was signed but not sent
-    /// (write only, failed broadcast, failed simulation) leaves the gateway nonce authoritative.
-    fn reserve_next_nonce(&mut self, transaction: &Transaction) {
-        if let Some(sender) = self.sender_map.get_mut(transaction.sender.as_address()) {
-            let next_nonce = transaction.nonce + 1;
-            sender.current_nonce = Some(
-                sender
-                    .current_nonce
-                    .map_or(next_nonce, |n| n.max(next_nonce)),
-            );
-        }
-    }
-
     async fn wait_for_tx_result(
         &self,
         tx_hash: String,

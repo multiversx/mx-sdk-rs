@@ -344,7 +344,7 @@ where
                 address: address.clone(),
                 hrp: self.get_hrp(),
                 wallet,
-                current_nonce: None,
+                last_sent_nonce: None,
             },
         );
         address

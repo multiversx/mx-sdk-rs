@@ -25,6 +25,7 @@ enum Polling {
 }
 
 struct MockGateway {
+    account_nonce: Cell<u64>,
     polling: Cell<Polling>,
     fail_broadcast: Cell<bool>,
     sent_nonces: RefCell<Vec<u64>>,
@@ -35,6 +36,7 @@ impl GatewayAsyncService for MockGateway {
 
     fn from_uri(_uri: &str) -> Self {
         MockGateway {
+            account_nonce: Cell::new(ACCOUNT_NONCE),
             polling: Cell::new(Polling::Outage),
             fail_broadcast: Cell::new(false),
             sent_nonces: RefCell::new(Vec::new()),
@@ -70,7 +72,7 @@ impl GatewayAsyncService for MockGateway {
             endpoint if endpoint.starts_with("address/") => serde_json::json!({
                 "error": "", "code": "successful",
                 "data": { "account": {
-                    "address": endpoint.trim_start_matches("address/"), "nonce": ACCOUNT_NONCE,
+                    "address": endpoint.trim_start_matches("address/"), "nonce": self.account_nonce.get(),
                     "balance": "0", "username": "", "code": ""
                 }}
             }),
@@ -187,6 +189,30 @@ async fn pending_txs_reserve_nonces() {
         *interactor.proxy().sent_nonces.borrow(),
         vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1, ACCOUNT_NONCE + 2]
     );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
+}
+
+/// Once the network nonce is ahead of the last sent one (e.g. other transactions from the same wallet), it is used.
+#[tokio::test]
+async fn network_nonce_ahead_of_last_sent() {
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    interactor.register_wallet(alice_wallet()).await;
+
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+    interactor.proxy().account_nonce.set(ACCOUNT_NONCE + 10);
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 10]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 10));
+}
+
+fn last_sent_nonce(interactor: &InteractorBase<MockGateway>) -> Option<u64> {
+    interactor.sender_map[&alice_wallet().to_address()].last_sent_nonce
 }
 
 /// Transactions that were not broadcast do not reserve nonces.
@@ -217,4 +243,37 @@ async fn unsent_txs_reserve_no_nonce() {
         *interactor.proxy().sent_nonces.borrow(),
         vec![ACCOUNT_NONCE]
     );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE));
+}
+
+/// Batches start after the last sent nonce, and record their own.
+#[tokio::test]
+async fn batch_continues_after_last_sent() {
+    use multiversx_sc_snippets::imports::Bech32Address;
+
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    let alice: Bech32Address = interactor.register_wallet(alice_wallet()).await.into();
+
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    interactor.dispatch_settings = TxDispatchSettings::default();
+    interactor.proxy().polling.set(Polling::SuccessWithoutHash);
+    let mut buffer = interactor.homogenous_call_buffer();
+    for _ in 0..2 {
+        buffer.push_tx(|tx| {
+            tx.from(&alice)
+                .to(&alice)
+                .raw_call("ping")
+                .gas(5_000_000u64)
+        });
+    }
+    let _: Vec<()> = buffer.run().await;
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1, ACCOUNT_NONCE + 2]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
 }
