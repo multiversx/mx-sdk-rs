@@ -10,7 +10,7 @@ use multiversx_sdk::chain_core::std::base64_encode;
 use multiversx_sdk::chain_core::types::GasResult;
 use multiversx_sdk::data::transaction::Transaction;
 use multiversx_sdk::data::transaction::{TransactionOptions, TransactionVersion};
-use multiversx_sdk::gateway::GatewayAsyncService;
+use multiversx_sdk::gateway::{GatewayAsyncService, SimulateTxRequest};
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
@@ -72,7 +72,7 @@ where
     }
 
     async fn sc_call_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
-        match self.request_simulate_gas(transaction).await {
+        match self.proxy().request(SimulateTxRequest(transaction)).await {
             Ok(gas) => {
                 eprintln!("Gas simulation for the SC call: {gas}.");
                 log::info!("Gas simulation for the SC call: {gas}.");

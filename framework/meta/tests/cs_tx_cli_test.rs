@@ -438,7 +438,7 @@ fn read_json(path: &std::path::Path) -> serde_json::Value {
 /// A few examples of the dispatch settings and exit codes of `sc-meta tx`:
 /// - without `--send`: the signed tx is only written (stdout is a single JSON document), exit 0;
 /// - `tx send` broadcasts a tx written earlier, and saves it with the hash and the result;
-/// - a tx that fails on-chain exits with code 2;
+/// - a tx that fails on-chain exits with code 2 (`call`, and `deploy`, which signs the tx itself);
 /// - a relayed tx without relayer signature is rejected before broadcasting, exit 1, with a hint.
 #[tokio::test]
 #[serial]
@@ -536,6 +536,27 @@ async fn test_dispatch_modes() {
     );
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Transaction failed"));
+
+    // Same for the commands that sign the tx themselves (`deploy`, `new`): deploying invalid code fails on-chain.
+    let not_wasm = test_artefacts_dir.join("alice.pem");
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "deploy",
+            "--bytecode",
+            not_wasm.to_str().unwrap(),
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--pem",
+            alice_pem_path.to_str().unwrap(),
+            "--gas-limit",
+            "50000000",
+            "--send",
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
 
     // 4. Relayed, but only the relayer address is given: written without the relayer signature,
     //    then refused by `tx send` before broadcasting, with a hint.

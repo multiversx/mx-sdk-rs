@@ -7,7 +7,9 @@ use multiversx_sc_scenario::{
     scenario_model::{TransferStep, TxExpect},
 };
 use multiversx_sdk::{
-    chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
+    chain_core::types::GasResult,
+    data::transaction::Transaction,
+    gateway::{GatewayAsyncService, SimulateTxRequest},
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -48,7 +50,7 @@ where
     pub async fn simulate_gas_transfer(&mut self, transfer_step: TransferStep) -> GasResult {
         let transaction = self.transfer_to_blockchain_signed_tx(&transfer_step).await;
 
-        match self.request_simulate_gas(&transaction).await {
+        match self.proxy().request(SimulateTxRequest(&transaction)).await {
             Ok(gas) => {
                 eprintln!("Gas simulation for the SC transfer: {gas}.");
                 log::info!("Gas simulation for the SC transfer: {gas}.");

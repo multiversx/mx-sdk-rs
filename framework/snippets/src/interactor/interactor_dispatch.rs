@@ -1,6 +1,6 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
 use multiversx_sdk::{
-    chain_core::types::{GasResult, ReturnCode},
+    chain_core::types::ReturnCode,
     data::transaction::ApiTransactionResult,
     gateway::{GatewayAsyncService, SimulateTxRequest},
     retrieve_tx_on_network,
@@ -67,15 +67,8 @@ where
         mut transaction: Transaction,
     ) -> Result<TxResponse, DispatchError> {
         self.sign_tx(&mut transaction);
-        let output = TxOutputFile::from_transaction(transaction).map_err(std::io::Error::other)?;
-        self.dispatch_output(output, "transaction").await
-    }
-
-    pub(crate) async fn request_simulate_gas(
-        &self,
-        transaction: &Transaction,
-    ) -> anyhow::Result<GasResult> {
-        self.proxy().request(SimulateTxRequest(transaction)).await
+        self.dispatch_and_check(&transaction, "transaction", Some(&TxExpect::ok()))
+            .await
     }
 
     /// If `gas_limit` is the simulate-gas marker, replaces it with the simulated gas
@@ -91,7 +84,8 @@ where
         }
 
         let sim_result = self
-            .request_simulate_gas(transaction)
+            .proxy()
+            .request(SimulateTxRequest(&*transaction))
             .await
             .map_err(DispatchError::Gateway)?;
         eprintln!("Gas simulation for the {info}: {sim_result}.");
