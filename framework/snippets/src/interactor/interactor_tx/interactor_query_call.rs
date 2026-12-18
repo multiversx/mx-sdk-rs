@@ -10,13 +10,13 @@ use multiversx_sc_scenario::{
 };
 use multiversx_sdk::{data::transaction::Transaction, gateway::GatewayAsyncService};
 
-use crate::InteractorBase;
+use crate::{InteractorBase, InteractorError};
 
 use super::{InteractorEnvQuery, InteractorPrepareAsync, InteractorQueryStep, InteractorRunAsync};
 
 async fn run_async_query<'w, GatewayProxy, To, Payment, RH>(
     tx: Tx<InteractorEnvQuery<'w, GatewayProxy>, (), To, Payment, (), FunctionCall<StaticApi>, RH>,
-) -> <RH::ListReturns as NestedTupleFlatten>::Unpacked
+) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, InteractorError>
 where
     GatewayProxy: GatewayAsyncService,
     To: TxToSpecified<InteractorEnvQuery<'w, GatewayProxy>>,
@@ -29,8 +29,8 @@ where
         .env
         .world
         .perform_sc_query(&mut step_wrapper.step)
-        .await;
-    step_wrapper.process_result()
+        .await?;
+    Ok(step_wrapper.process_result())
 }
 
 impl<'w, GatewayProxy, To, Payment, RH> InteractorRunAsync
@@ -44,7 +44,7 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    fn run(self) -> impl std::future::Future<Output = Self::Result> {
+    fn try_run(self) -> impl std::future::Future<Output = Result<Self::Result, InteractorError>> {
         run_async_query(self)
     }
 }
@@ -78,7 +78,8 @@ where
             .env
             .world
             .perform_sc_query(&mut self.step_wrapper.step)
-            .await;
+            .await
+            .unwrap_or_else(|err| panic!("SC {err}"));
         self.step_wrapper.process_result()
     }
 }
@@ -102,7 +103,9 @@ where
         let tx = f(tx_base);
 
         let mut step_wrapper = tx.tx_to_query_step();
-        self.perform_sc_query(&mut step_wrapper.step).await;
+        self.perform_sc_query(&mut step_wrapper.step)
+            .await
+            .unwrap_or_else(|err| panic!("SC {err}"));
         step_wrapper.process_result();
         self
     }

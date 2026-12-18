@@ -15,11 +15,11 @@ use multiversx_sdk::{
     chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
-use crate::{DispatchError, InteractorBase, InteractorSimulateGasAsync};
+use crate::{InteractorBase, InteractorError, InteractorSimulateGasAsync};
 
 use super::{
-    InteractorDispatchAsync, InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction,
-    InteractorPrepareAsync, InteractorRunAsync,
+    InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction, InteractorPrepareAsync,
+    InteractorRunAsync,
 };
 
 #[allow(clippy::type_complexity)]
@@ -33,7 +33,7 @@ async fn dispatch_async_upgrade<'w, GatewayProxy, From, To, Gas, CodeValue, RH>(
         UpgradeCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, DispatchError>
+) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, InteractorError>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -63,7 +63,7 @@ async fn simulate_gas_async_upgrade<'w, GatewayProxy, From, To, Gas, CodeValue, 
         UpgradeCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> GasResult
+) -> Result<GasResult, InteractorError>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -78,6 +78,7 @@ where
         .world
         .sc_call_simulate(&step_wrapper.step)
         .await
+        .map_err(InteractorError::Dispatch)
 }
 
 impl<'w, GatewayProxy, From, To, Gas, CodeValue, RH> InteractorRunAsync
@@ -101,35 +102,7 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    async fn run(self) -> Self::Result {
-        dispatch_async_upgrade(self)
-            .await
-            .unwrap_or_else(|err| panic!("SC upgrade: {err}"))
-    }
-}
-
-impl<'w, GatewayProxy, From, To, Gas, CodeValue, RH> InteractorDispatchAsync
-    for Tx<
-        InteractorEnvExec<'w, GatewayProxy>,
-        From,
-        To,
-        NotPayable,
-        Gas,
-        UpgradeCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
-        RH,
-    >
-where
-    GatewayProxy: GatewayAsyncService,
-    From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
-    To: TxToSpecified<InteractorEnvExec<'w, GatewayProxy>>,
-    Gas: TxGas<InteractorEnvExec<'w, GatewayProxy>>,
-    CodeValue: TxCodeValue<InteractorEnvExec<'w, GatewayProxy>>,
-    RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
-    RH::ListReturns: NestedTupleFlatten,
-{
-    type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
-
-    fn dispatch(self) -> impl std::future::Future<Output = Result<Self::Result, DispatchError>> {
+    fn try_run(self) -> impl std::future::Future<Output = Result<Self::Result, InteractorError>> {
         dispatch_async_upgrade(self)
     }
 }
@@ -179,7 +152,9 @@ where
     CodeValue: TxCodeValue<InteractorEnvExec<'w, GatewayProxy>>,
     RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
 {
-    fn simulate_gas(self) -> impl std::future::Future<Output = GasResult> {
+    fn try_simulate_gas(
+        self,
+    ) -> impl std::future::Future<Output = Result<GasResult, InteractorError>> {
         simulate_gas_async_upgrade(self)
     }
 }

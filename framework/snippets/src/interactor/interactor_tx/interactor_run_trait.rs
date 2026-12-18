@@ -3,7 +3,9 @@ use multiversx_sdk::{
     chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
-use crate::{DispatchError, InteractorBase};
+use std::future::Future;
+
+use crate::{InteractorBase, InteractorError};
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
@@ -41,29 +43,25 @@ pub trait InteractorPrepareAsync {
     fn prepare_async(self) -> Self::Exec;
 }
 
-/// Trait for interactor steps that can be executed asynchronously against a live gateway.
-pub trait InteractorRunAsync {
-    /// The value produced after the transaction is broadcast and its result is decoded.
+/// Trait for interactor transactions and queries that can be run against a live gateway.
+///
+/// Implementors provide [`try_run`](Self::try_run); [`run`](Self::run) is the same, but panics on error.
+pub trait InteractorRunAsync: Sized {
+    /// The value produced by the result handlers.
     type Result;
 
-    /// Broadcasts the transaction to the network and awaits its result.
+    /// Runs the transaction or query, returning the handled result, or an error.
     ///
-    /// Returns a future that resolves to [`Self::Result`] once the transaction has been
-    /// confirmed and the response has been decoded.
-    fn run(self) -> impl std::future::Future<Output = Self::Result>;
-}
+    /// A transaction is signed, then written and/or sent, according to the interactor's
+    /// [`dispatch_settings`](InteractorBase::dispatch_settings). If, according to these settings,
+    /// it was only written, or sent without waiting for its result, the error is
+    /// [`DispatchError::Interrupted`](crate::DispatchError::Interrupted), wrapped in [`InteractorError::Dispatch`].
+    fn try_run(self) -> impl Future<Output = Result<Self::Result, InteractorError>>;
 
-/// Trait for interactor transactions that can be dispatched: signed, then written and/or sent,
-/// according to the interactor's [`dispatch_settings`](InteractorBase::dispatch_settings).
-pub trait InteractorDispatchAsync {
-    /// The value produced by the result handlers, once the transaction was executed.
-    type Result;
-
-    /// Dispatches the transaction, returning the handled result, or an error.
-    ///
-    /// Returns [`DispatchError::Interrupted`] if, according to the dispatch settings,
-    /// the transaction was only written, or sent without waiting for its result.
-    fn dispatch(self) -> impl std::future::Future<Output = Result<Self::Result, DispatchError>>;
+    /// Same as [`try_run`](Self::try_run), but panics on error.
+    fn run(self) -> impl Future<Output = Self::Result> {
+        async { self.try_run().await.unwrap_or_else(|err| panic!("{err}")) }
+    }
 }
 
 /// Trait for interactor steps that can be converted into a plain SDK [`Transaction`].
@@ -76,13 +74,27 @@ pub trait InteractorIntoSdkTransaction {
     fn into_sdk_transaction(self) -> Transaction;
 }
 
-/// Trait for interactor steps that support gas estimation via a gateway simulation endpoint.
-pub trait InteractorSimulateGasAsync {
+/// Trait for interactor transactions that support gas estimation via the gateway simulation endpoint.
+///
+/// Implementors provide [`try_simulate_gas`](Self::try_simulate_gas); [`simulate_gas`](Self::simulate_gas)
+/// is the same, but panics on error.
+pub trait InteractorSimulateGasAsync: Sized {
     /// Simulates the transaction on the gateway and returns the estimated gas units required.
     ///
-    /// The returned future resolves to [`GasResult::GasUsed`] with the gas estimate,
+    /// Resolves to [`GasResult::GasUsed`] with the gas estimate,
     /// [`GasResult::OutOfGas`] if the simulated transaction runs out of gas,
     /// or [`GasResult::Failed`] with the error message if it fails for any other reason.
     /// No actual state changes are committed to the network.
-    fn simulate_gas(self) -> impl std::future::Future<Output = GasResult>;
+    ///
+    /// The error is for when the gateway could not run the simulation.
+    fn try_simulate_gas(self) -> impl Future<Output = Result<GasResult, InteractorError>>;
+
+    /// Same as [`try_simulate_gas`](Self::try_simulate_gas), but panics on error.
+    fn simulate_gas(self) -> impl Future<Output = GasResult> {
+        async {
+            self.try_simulate_gas()
+                .await
+                .unwrap_or_else(|err| panic!("{err}"))
+        }
+    }
 }

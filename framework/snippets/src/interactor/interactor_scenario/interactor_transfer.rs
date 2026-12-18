@@ -1,15 +1,10 @@
-use std::process;
-
-use super::error_message::simulate_gas_transfer_err_message;
 use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{TransferStep, TxExpect},
 };
 use multiversx_sdk::{
-    chain_core::types::GasResult,
-    data::transaction::Transaction,
-    gateway::{GatewayAsyncService, SimulateTxRequest},
+    chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -47,20 +42,15 @@ where
         Ok(tx_response.tx_hash.map(hex::encode).unwrap_or_default())
     }
 
-    pub async fn simulate_gas_transfer(&mut self, transfer_step: TransferStep) -> GasResult {
+    /// Simulates the transfer on the gateway.
+    ///
+    /// A failed simulation is still `Ok`; the error means the gateway could not run it.
+    pub async fn simulate_gas_transfer(
+        &mut self,
+        transfer_step: TransferStep,
+    ) -> Result<GasResult, DispatchError> {
         let transaction = self.transfer_to_blockchain_signed_tx(&transfer_step).await;
-
-        match self.proxy().request(SimulateTxRequest(&transaction)).await {
-            Ok(gas) => {
-                eprintln!("Gas simulation for the SC transfer: {gas}.");
-                log::info!("Gas simulation for the SC transfer: {gas}.");
-                gas
-            }
-            Err(err) => {
-                simulate_gas_transfer_err_message(&err);
-                process::exit(1);
-            }
-        }
+        self.simulate_tx_gas(&transaction, TxKind::Transfer).await
     }
 
     async fn transfer_to_blockchain_signed_tx(

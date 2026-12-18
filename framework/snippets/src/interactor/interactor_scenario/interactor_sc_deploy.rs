@@ -1,6 +1,3 @@
-use std::process;
-
-use super::error_message::simulate_gas_deploy_err_message;
 use crate::{DispatchError, InteractorBase, TxKind};
 use multiversx_sc_scenario::{
     imports::Bech32Address,
@@ -11,7 +8,7 @@ use multiversx_sdk::chain_core::std::base64_encode;
 use multiversx_sdk::chain_core::types::GasResult;
 use multiversx_sdk::data::transaction::Transaction;
 use multiversx_sdk::data::transaction::{TransactionOptions, TransactionVersion};
-use multiversx_sdk::gateway::{GatewayAsyncService, SimulateTxRequest};
+use multiversx_sdk::gateway::GatewayAsyncService;
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
@@ -111,24 +108,14 @@ where
         Ok(())
     }
 
-    async fn sc_deploy_simulate_transaction(&mut self, transaction: &Transaction) -> GasResult {
-        match self.proxy().request(SimulateTxRequest(transaction)).await {
-            Ok(gas) => {
-                eprintln!("Gas simulation for the SC deploy: {gas}.");
-                log::info!("Gas simulation for the SC deploy: {gas}.");
-                gas
-            }
-            Err(err) => {
-                eprintln!("Gas simulation error: {err}");
-                log::error!("Gas simulation error: {err}");
-                simulate_gas_deploy_err_message(&err);
-                process::exit(1)
-            }
-        }
-    }
-
-    pub async fn sc_deploy_simulate(&mut self, sc_deploy_step: &ScDeployStep) -> GasResult {
+    /// Simulates the SC deploy on the gateway.
+    ///
+    /// A failed simulation is still `Ok`; the error means the gateway could not run it.
+    pub async fn sc_deploy_simulate(
+        &mut self,
+        sc_deploy_step: &ScDeployStep,
+    ) -> Result<GasResult, DispatchError> {
         let transaction = self.sc_deploy_to_blockchain_signed_tx(sc_deploy_step).await;
-        self.sc_deploy_simulate_transaction(&transaction).await
+        self.simulate_tx_gas(&transaction, TxKind::ScDeploy).await
     }
 }

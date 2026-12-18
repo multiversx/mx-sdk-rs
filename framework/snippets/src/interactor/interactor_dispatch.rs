@@ -1,6 +1,6 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
 use multiversx_sdk::{
-    chain_core::types::ReturnCode,
+    chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
     gateway::{GatewayAsyncService, SimulateTxRequest},
     retrieve_tx_on_network,
@@ -70,6 +70,25 @@ where
             .await
     }
 
+    /// Simulates `transaction` on the gateway, then prints and logs the result.
+    ///
+    /// A simulation that fails or runs out of gas is still an `Ok` [`GasResult`];
+    /// the error is for when the gateway could not run it.
+    pub(crate) async fn simulate_tx_gas(
+        &self,
+        transaction: &Transaction,
+        kind: TxKind,
+    ) -> Result<GasResult, DispatchError> {
+        let gas_result = self
+            .proxy()
+            .request(SimulateTxRequest(transaction))
+            .await
+            .map_err(DispatchError::Gateway)?;
+        eprintln!("Gas simulation for the {kind}: {gas_result}.");
+        log::info!("Gas simulation for the {kind}: {gas_result}.");
+        Ok(gas_result)
+    }
+
     /// If `gas_limit` is the simulate-gas marker, replaces it with the simulated gas
     /// (in both the step and the transaction), then signs the transaction again.
     pub(crate) async fn apply_simulated_gas(
@@ -82,12 +101,7 @@ where
             return Ok(());
         }
 
-        let sim_result = self
-            .proxy()
-            .request(SimulateTxRequest(&*transaction))
-            .await
-            .map_err(DispatchError::Gateway)?;
-        eprintln!("Gas simulation for the {kind}: {sim_result}.");
+        let sim_result = self.simulate_tx_gas(transaction, kind).await?;
         let Some(sim_gas) = sim_result.gas_used() else {
             return Err(DispatchError::Simulate(sim_result));
         };
@@ -176,7 +190,7 @@ where
     ///
     /// The part of the algorithm that is the same for SC calls, deploys, transfers and the CLI.
     /// A failed transaction is an error, unless `expect` says otherwise.
-    /// See [`Self::dispatch_signed_tx`] for the steps.
+    /// See `dispatch_signed_tx` for the steps.
     pub async fn dispatch_and_check(
         &mut self,
         transaction: &Transaction,
