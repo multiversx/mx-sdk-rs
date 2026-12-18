@@ -1,7 +1,11 @@
 use std::process::Command;
 
 use multiversx_sc_meta_lib::tools::find_current_workspace;
-use multiversx_sc_snippets::{Interactor, imports::Bech32Address, test_wallets};
+use multiversx_sc_snippets::{
+    Interactor,
+    imports::{Bech32Address, ESDTSystemSCAddress},
+    test_wallets,
+};
 use multiversx_sdk::wallet::Wallet;
 use serial_test::serial;
 
@@ -408,6 +412,159 @@ async fn test_egld_transfer_alice_to_bob() {
         alice_balance_before + FUND_AMOUNT - alice_balance_after >= TRANSFER_AMOUNT,
         "Alice's balance did not decrease by at least the transfer amount"
     );
+}
+
+fn run_sc_meta(sc_meta_bin: &str, args: &[&str]) -> std::process::Output {
+    let output = Command::new(sc_meta_bin)
+        .args(args)
+        .output()
+        .unwrap_or_else(|err| panic!("failed to execute sc-meta {args:?}: {err}"));
+    println!(
+        "sc-meta {args:?}\nexit: {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    output
+}
+
+fn read_json(path: &std::path::Path) -> serde_json::Value {
+    let content = std::fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+    serde_json::from_str(&content)
+        .unwrap_or_else(|err| panic!("invalid JSON in {}: {err}", path.display()))
+}
+
+/// A few examples of the dispatch settings and exit codes of `sc-meta tx`:
+/// - without `--send`: the signed tx is only written (stdout is a single JSON document), exit 0;
+/// - `tx send` broadcasts a tx written earlier, and saves it with the hash and the result;
+/// - a tx that fails on-chain exits with code 2;
+/// - a relayed tx without relayer signature is rejected before broadcasting, exit 1, with a hint.
+#[tokio::test]
+#[serial]
+#[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
+async fn test_dispatch_modes() {
+    let workspace = find_current_workspace().unwrap();
+    let test_artefacts_dir = workspace.join("framework/meta/tests/cs_tx_cli_test");
+    let alice_pem_path = test_artefacts_dir.join("alice.pem");
+    let outfiles_dir = test_artefacts_dir.join("outfiles");
+    std::fs::create_dir_all(&outfiles_dir).unwrap();
+    let outfile_signed = outfiles_dir.join("dispatch-signed-cs.interaction.json");
+    let outfile_sent = outfiles_dir.join("dispatch-sent-cs.interaction.json");
+    let outfile_relayed = outfiles_dir.join("dispatch-relayed-unsigned-cs.interaction.json");
+
+    let sc_meta_bin = env!("CARGO_BIN_EXE_sc-meta");
+    generate_test_wallet(sc_meta_bin, "alice", &alice_pem_path);
+
+    let interactor = Interactor::new(CHAIN_SIMULATOR_URL)
+        .await
+        .use_chain_simulator(true);
+    interactor.generate_blocks(10).await.unwrap();
+
+    let bob = test_wallets::bob().to_address().to_bech32_default();
+    let gas_limit = GAS_LIMIT.to_string();
+    let value = TRANSFER_AMOUNT.to_string();
+    let transfer_to_bob = [
+        "tx",
+        "new",
+        "--proxy",
+        CHAIN_SIMULATOR_URL,
+        "--receiver",
+        bob.to_bech32_str(),
+        "--pem",
+        alice_pem_path.to_str().unwrap(),
+        "--gas-limit",
+        &gas_limit,
+        "--value",
+        &value,
+    ];
+
+    // 1. Not sent, no outfile: stdout is exactly the signed tx JSON, informational lines go to stderr.
+    let output = run_sc_meta(sc_meta_bin, &transfer_to_bob);
+    assert_eq!(output.status.code(), Some(0));
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout should be a single JSON document");
+    assert!(json["emittedTransaction"]["signature"].is_string());
+    assert_eq!(json["emittedTransactionHash"], "");
+    assert!(json.get("transactionOnNetwork").is_none());
+
+    // 2. Not sent, written to a file; then broadcast with `tx send`, and saved again with the result.
+    let mut args = transfer_to_bob.to_vec();
+    args.extend(["--outfile", outfile_signed.to_str().unwrap()]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(read_json(&outfile_signed)["emittedTransactionHash"], "");
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_signed.to_str().unwrap(),
+            "--outfile",
+            outfile_sent.to_str().unwrap(),
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let sent = read_json(&outfile_sent);
+    assert_ne!(sent["emittedTransactionHash"], "");
+    assert_eq!(sent["transactionOnNetwork"]["status"], "success");
+
+    // 3. Executed and failed on-chain: exit code 2.
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "call",
+            // calling an unknown function on the ESDT system SC fails on-chain
+            ESDTSystemSCAddress.to_bech32_str(),
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--pem",
+            alice_pem_path.to_str().unwrap(),
+            "--gas-limit",
+            "5000000",
+            "--function",
+            "noSuchFunction",
+            "--send",
+            "--wait-result",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Transaction failed"));
+
+    // 4. Relayed, but only the relayer address is given: written without the relayer signature,
+    //    then refused by `tx send` before broadcasting, with a hint.
+    let mut args = transfer_to_bob.to_vec();
+    args.extend([
+        "--relayer",
+        bob.to_bech32_str(),
+        "--outfile",
+        outfile_relayed.to_str().unwrap(),
+    ]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(read_json(&outfile_relayed)["emittedTransaction"]["relayerSignature"].is_null());
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_relayed.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing the relayer signature"));
+    assert!(stderr.contains("sc-meta tx relay"));
 }
 
 fn generate_test_wallet(sc_meta_bin: &str, name: &str, path: &std::path::Path) {
