@@ -1,6 +1,9 @@
 use basic_features_interact::{BasicFeaturesInteract, Config};
 use multiversx_sc_snippets::{
-    InteractorRunAsync, InteractorSimulateGasAsync, imports::*, test_wallets,
+    DispatchError, InteractorRunAsync, InteractorSimulateGasAsync,
+    imports::*,
+    multiversx_sc_scenario::scenario_model::{CheckLog, CheckLogList, CheckLogs, CheckValue},
+    test_wallets,
 };
 use serial_test::serial;
 use system_sc_interact::SysFuncCallsInteract;
@@ -108,9 +111,60 @@ async fn send_esdt_to_non_existent_address_test() {
         .tx()
         .from(&registered_wallet_address)
         .to(&not_registered_wallet_address)
-        .payment(Payment::try_new(token, 1, 10u16).unwrap())
+        .payment(Payment::try_new(token, 0, 10u16).unwrap())
         .run()
         .await;
+}
+
+/// The gateway sends log topics and data in base64; the interactor checks them as raw bytes,
+/// with the same expectations as in scenarios.
+#[tokio::test]
+#[serial]
+#[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
+async fn simulator_log_expectation_test() {
+    let mut bf_interact = cs_interactor().await;
+    bf_interact.deploy().await;
+    let bf_address = bf_interact.state.bf_contract().clone();
+
+    let expect_event_a = |data: &str| TxExpect {
+        logs: CheckLogs::List(CheckLogList {
+            list: vec![CheckLog {
+                address: CheckValue::Equal(BytesValue::from(bf_address.to_bech32_expr().as_str())),
+                endpoint: CheckValue::Equal(BytesValue::from("str:logEventA")),
+                topics: CheckValue::Equal(vec![CheckValue::Equal(BytesValue::from("str:event_a"))]),
+                data: CheckValue::Equal(vec![CheckValue::Equal(BytesValue::from(data))]),
+            }],
+            more_allowed_at_end: true,
+        }),
+        ..TxExpect::ok()
+    };
+    let log_event_a = |expect: TxExpect| {
+        ScCallStep::new()
+            .from(&bf_interact.wallet_address)
+            .to(&bf_address)
+            .function("logEventA")
+            .argument("7")
+            .gas_limit(10_000_000u64)
+            .expect(expect)
+    };
+
+    let mut step = log_event_a(expect_event_a("7"));
+    bf_interact
+        .interactor
+        .sc_call_dispatch(&mut step)
+        .await
+        .expect("the log expectation should match");
+
+    let mut step = log_event_a(expect_event_a("8"));
+    let err = bf_interact
+        .interactor
+        .sc_call_dispatch(&mut step)
+        .await
+        .expect_err("a wrong log data expectation should be rejected");
+    assert!(
+        matches!(err, DispatchError::ResultHandler(_)),
+        "unexpected error: {err}"
+    );
 }
 
 #[tokio::test]

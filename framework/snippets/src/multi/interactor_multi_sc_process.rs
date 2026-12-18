@@ -4,43 +4,48 @@ use futures::future::join_all;
 use multiversx_sc_scenario::imports::ReturnCode;
 use multiversx_sdk::gateway::{GatewayAsyncService, SendTxRequest};
 use multiversx_sdk::retrieve_tx_on_network;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) type Txs = Vec<Transaction>;
 pub(crate) type SenderSet = HashSet<Address>;
+
+/// The next nonce to assign to each sender, while building a batch.
+pub(crate) type NextNonces = HashMap<Address, u64>;
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
-    pub(crate) async fn recall_senders_nonce(&mut self, senders: HashSet<Address>) {
-        for sender_address in &senders {
-            let nonce = self.resolve_tx_nonce(sender_address).await;
-            let sender = self
-                .sender_map
-                .get_mut(sender_address)
-                .expect("sender not registered");
-
-            sender.current_nonce = Some(nonce);
+    /// The first nonce of each sender in the batch.
+    pub(crate) async fn resolve_senders_nonces(&mut self, senders: SenderSet) -> NextNonces {
+        let mut next_nonces = NextNonces::new();
+        for sender_address in senders {
+            let nonce = self.resolve_tx_nonce(&sender_address).await;
+            next_nonces.insert(sender_address, nonce);
         }
+        next_nonces
     }
 
     pub(crate) async fn process_txs(
         &mut self,
         txs: Vec<Transaction>,
     ) -> Vec<(ApiTransactionResult, ReturnCode)> {
-        let mut futures = Vec::new();
-
+        let mut tx_hashes = Vec::new();
         for tx in &txs {
             let tx_hash = self
                 .proxy()
                 .request(SendTxRequest(tx))
                 .await
                 .expect("failed to send transaction");
+            self.record_sent_nonce(tx);
 
-            println!("process tx hash: {tx_hash} with nonce: {}", tx.nonce);
-            futures.push(retrieve_tx_on_network(self.proxy(), tx_hash.clone()));
+            eprintln!("process tx hash: {tx_hash} with nonce: {}", tx.nonce);
+            tx_hashes.push(tx_hash);
         }
+
+        let futures = tx_hashes
+            .into_iter()
+            .map(|tx_hash| retrieve_tx_on_network(self.proxy(), tx_hash));
 
         self.generate_blocks(4).await.unwrap();
         join_all(futures)
@@ -51,9 +56,17 @@ where
     }
 }
 
-pub(crate) fn update_nonces_and_sign_tx(transaction: &mut Transaction, sender: &mut Sender) {
-    transaction.nonce = sender.current_nonce.unwrap();
-    sender.current_nonce = Some(sender.current_nonce.unwrap() + 1);
+/// Assigns the sender's next nonce in the batch, then signs.
+pub(crate) fn set_nonce_and_sign_tx(
+    transaction: &mut Transaction,
+    sender: &Sender,
+    next_nonces: &mut NextNonces,
+) {
+    let next_nonce = next_nonces
+        .get_mut(&sender.address)
+        .expect("sender nonce not resolved");
+    transaction.nonce = *next_nonce;
+    *next_nonce += 1;
 
     let signature = sender
         .wallet

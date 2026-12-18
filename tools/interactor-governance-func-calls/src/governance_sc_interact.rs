@@ -6,10 +6,7 @@ use clap::Parser;
 pub use governance_sc_interact_config::Config;
 use governance_sc_interact_state::State;
 
-use multiversx_sc_snippets::{
-    imports::*,
-    sdk::{chain_core::std::base64_decode, gateway::SetStateAccount},
-};
+use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
 
 pub async fn governance_sc_interact_cli() {
     env_logger::init();
@@ -157,7 +154,7 @@ impl GovernanceCallsInteract {
 
         for log in logs {
             if log.endpoint == "proposal" && log.topics.len() >= 4 {
-                let nonce = base64_decode(&log.topics[0]);
+                let nonce = &log.topics[0];
                 println!("proposal nonce: {:?}", nonce);
             }
         }

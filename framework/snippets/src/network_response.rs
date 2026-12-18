@@ -18,6 +18,7 @@ pub fn parse_tx_response(tx: ApiTransactionResult, return_code: ReturnCode) -> T
     if !tx_error.is_success() {
         return TxResponse {
             tx_error,
+            logs: process_logs(&tx),
             tx_hash: process_tx_hash(&tx),
             ..Default::default()
         };
@@ -88,7 +89,7 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
             .iter()
             .map(|event| Log {
                 address: event.address.address.clone(),
-                endpoint: event.identifier.clone(),
+                endpoint: event.identifier.clone().into(),
                 topics: extract_topics(event),
                 data: extract_data(event),
             })
@@ -98,21 +99,35 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
     Vec::new()
 }
 
+/// The complete data list is in `additionalData`; `data` is only used for older responses, which lack it.
 fn extract_data(event: &Events) -> Vec<Vec<u8>> {
+    if let Some(additional_data) = &event.additional_data {
+        return additional_data
+            .iter()
+            .map(|data_field| decode_log_field(data_field))
+            .collect();
+    }
+
     let mut out: Vec<Vec<u8>> = Vec::new();
     event
         .data
-        .for_each(|data_field| out.push(data_field.to_string().into_bytes()));
+        .for_each(|data_field| out.push(decode_log_field(data_field)));
     out
 }
 
 fn extract_topics(event: &Events) -> Vec<Vec<u8>> {
     event
         .topics
-        .clone()
-        .into_iter()
-        .map(|s| s.into_bytes())
+        .iter()
+        .map(|topic| decode_log_field(topic))
         .collect()
+}
+
+/// The gateway sends log topics and data in base64; the logs in `TxResponse` hold the raw bytes,
+/// as in the Rust VM.
+fn decode_log_field(field: &str) -> Vec<u8> {
+    base64_decode(field)
+        .unwrap_or_else(|err| panic!("failed to base64-decode log field {field:?}: {err}"))
 }
 
 fn process_out_from_log(tx: &ApiTransactionResult) -> Option<Vec<Vec<u8>>> {

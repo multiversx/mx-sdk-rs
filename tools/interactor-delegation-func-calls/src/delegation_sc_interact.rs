@@ -8,10 +8,7 @@ use clap::Parser;
 pub use delegation_sc_interact_config::Config;
 use delegation_sc_interact_state::State;
 
-use multiversx_sc_snippets::{
-    imports::*,
-    sdk::{chain_core::std::base64_decode, gateway::SetStateAccount},
-};
+use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
 
 pub async fn delegation_sc_interact_cli() {
     env_logger::init();
@@ -196,9 +193,7 @@ impl DelegateCallsInteract {
             .find(|log| log.endpoint == "SCDeploy")
             .expect("No SCDeploy log found");
 
-        let decode_deploy_address = base64_decode(deploy_log.topics[0].clone()).unwrap();
-
-        let deploy_address = Bech32Address::from(Address::from_slice(&decode_deploy_address));
+        let deploy_address = Bech32Address::from(Address::from_slice(&deploy_log.topics[0]));
         self.state.set_delegation_address(deploy_address);
 
         println!(

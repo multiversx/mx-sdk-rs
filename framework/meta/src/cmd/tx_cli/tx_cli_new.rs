@@ -2,25 +2,18 @@ use std::fs;
 
 use anyhow::{Context, Result};
 use multiversx_chain_core::std::base64_encode;
-use multiversx_sc_snippets::imports::{Bech32Address, InteractorIntoSdkTransaction};
+use multiversx_sc_snippets::imports::{InteractorError, InteractorIntoSdkTransaction};
 
 use crate::cli::cli_args_tx::NewArgs;
 use crate::cmd::tx_cli::tx_cli_common::{
-    create_interactor, load_relayer_for_interactor, load_wallet,
+    create_interactor, load_relayer_for_interactor, load_wallet, parse_bech32_address,
 };
 
 use super::parse_payments::parse_all_payment_args;
 
-pub async fn tx_new(args: &NewArgs) {
-    if let Err(e) = tx_new_inner(args).await {
-        eprintln!("Error: {e:#}");
-        std::process::exit(1);
-    }
-}
-
-async fn tx_new_inner(args: &NewArgs) -> Result<()> {
+pub async fn tx_new(args: &NewArgs) -> Result<(), InteractorError> {
     let sender_wallet = load_wallet(&args.sender)?;
-    let receiver = Bech32Address::try_from_bech32_string(args.receiver.clone())?;
+    let receiver = parse_bech32_address(&args.receiver)?;
 
     // Create the interactor – this fetches the network config in the process.
     let mut interactor = create_interactor(&args.gateway, &args.tx).await?;
@@ -41,20 +34,14 @@ async fn tx_new_inner(args: &NewArgs) -> Result<()> {
         .into_sdk_transaction();
 
     // Data field (mutually exclusive with --token-transfers; overrides only when provided).
-    let data_raw = build_data_bytes(args)?;
+    let data_raw = build_data_bytes(args).map_err(InteractorError::Setup)?;
     if !data_raw.is_empty() {
         tx.data = Some(base64_encode(&data_raw));
     }
-    interactor.set_tx_nonce_update_sender(&mut tx).await;
+    interactor.set_tx_nonce(&mut tx).await;
 
-    interactor
-        .sign_and_dispatch(
-            tx,
-            args.tx.send,
-            args.tx.wait_result,
-            args.tx.outfile.as_deref(),
-        )
-        .await
+    interactor.sign_and_dispatch(tx).await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -71,8 +58,3 @@ fn build_data_bytes(args: &NewArgs) -> Result<Vec<u8>> {
         Ok(Vec::new())
     }
 }
-
-// ---------------------------------------------------------------------------
-// Broadcast
-// ---------------------------------------------------------------------------
-// (handled via GatewayHttpProxy::send_transaction from sdk/http)

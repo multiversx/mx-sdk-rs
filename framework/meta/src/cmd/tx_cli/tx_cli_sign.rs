@@ -1,18 +1,17 @@
 use anyhow::{Result, anyhow};
 use multiversx_chain_core::std::Bech32Address;
-use multiversx_sc_snippets::{Interactor, TxOutputFile};
+use multiversx_sc_snippets::{imports::InteractorError, sdk::data::transaction::Transaction};
 
-use super::tx_cli_common::{load_relayer_wallet, load_transaction_from_file, load_wallet};
+use super::tx_cli_common::{dispatch_loaded_tx, load_transaction_from_file};
+use crate::cli::cli_args_sender::{load_relayer_wallet, load_wallet};
 use crate::cli::cli_args_tx::SignArgs;
 
-pub async fn tx_sign(args: &SignArgs) {
-    if let Err(e) = tx_sign_inner(args).await {
-        eprintln!("Error: {e:#}");
-        std::process::exit(1);
-    }
+pub async fn tx_sign(args: &SignArgs) -> Result<(), InteractorError> {
+    let tx = sign_loaded_tx(args).map_err(InteractorError::Setup)?;
+    dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
 }
 
-async fn tx_sign_inner(args: &SignArgs) -> Result<()> {
+fn sign_loaded_tx(args: &SignArgs) -> Result<Transaction> {
     let wallet = load_wallet(&args.sender)?;
     let mut tx = load_transaction_from_file(&args.infile)?;
 
@@ -58,18 +57,5 @@ async fn tx_sign_inner(args: &SignArgs) -> Result<()> {
         tx.relayer_signature = Some(relayer_sig);
     }
 
-    let output = TxOutputFile::from_transaction(tx)?;
-
-    if args.send {
-        let interactor = Interactor::empty()
-            .with_connection(&args.gateway.proxy)
-            .await
-            .use_chain_simulator_auto();
-        interactor
-            .broadcast_and_save(output, args.outfile.as_deref(), args.wait_result)
-            .await?;
-    } else {
-        output.save_output(args.outfile.as_deref())?;
-    }
-    Ok(())
+    Ok(tx)
 }

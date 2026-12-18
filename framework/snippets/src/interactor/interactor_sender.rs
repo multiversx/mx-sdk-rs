@@ -19,7 +19,12 @@ pub struct Sender {
     pub address: Address,
     pub hrp: Bech32Hrp,
     pub wallet: Wallet,
-    pub current_nonce: Option<u64>,
+
+    /// The highest nonce broadcast by this interactor, possibly of a transaction that is still pending.
+    ///
+    /// Only recorded after a successful broadcast. The next nonce is the one after it,
+    /// if that is ahead of the network nonce.
+    pub last_sent_nonce: Option<u64>,
 }
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -74,36 +79,54 @@ where
             .expect("failed to retrieve account")
     }
 
-    /// Updates:
-    /// - the transaction with the nonce read from the network
-    /// - the sender's current_nonce
+    /// Sets the transaction nonce: the overridden one, if any,
+    /// otherwise the network nonce, or the one after `last_sent_nonce`, if higher.
     ///
     /// Assumes that the transaction sender has already been set.
-    pub async fn set_tx_nonce_update_sender(&mut self, transaction: &mut Transaction) {
+    pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
         let sender_address = transaction.sender.as_address();
 
         let nonce = self.resolve_tx_nonce(sender_address).await;
 
-        // set tx nonce
         transaction.nonce = nonce;
-        println!("-- tx nonce: {}", transaction.nonce);
-
-        // update
-        let sender = self
-            .sender_map
-            .get_mut(sender_address)
-            .expect("the wallet that was supposed to sign is not registered");
-        sender.current_nonce = Some(nonce + 1);
+        eprintln!("-- tx nonce: {}", transaction.nonce);
     }
 
     pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
         if let Some(nonce) = self.override_next_tx_nonce.take() {
-            println!("sender's overridden nonce: {nonce}");
+            eprintln!("sender's overridden nonce: {nonce}");
             nonce
         } else {
-            let nonce = self.recall_nonce(sender_address).await;
-            println!("sender's recalled nonce: {nonce}");
-            nonce
+            let recalled = self.recall_nonce(sender_address).await;
+            let after_last_sent = self
+                .sender_map
+                .get(sender_address)
+                .and_then(|sender| sender.last_sent_nonce)
+                .map(|last_sent| last_sent + 1);
+            match after_last_sent {
+                Some(next) if next > recalled => {
+                    eprintln!(
+                        "sender's nonce: {next} (recalled {recalled}, previous transactions still pending)"
+                    );
+                    next
+                }
+                _ => {
+                    eprintln!("sender's recalled nonce: {recalled}");
+                    recalled
+                }
+            }
+        }
+    }
+
+    /// Records the nonce of a broadcast transaction, so that the next transaction from the same sender
+    /// does not reuse it while this one is still pending.
+    ///
+    /// Only call after a successful broadcast: a transaction that was signed but not sent
+    /// (write only, failed broadcast, failed simulation) must leave the network nonce authoritative.
+    pub(crate) fn record_sent_nonce(&mut self, transaction: &Transaction) {
+        if let Some(sender) = self.sender_map.get_mut(transaction.sender.as_address()) {
+            let nonce = transaction.nonce;
+            sender.last_sent_nonce = Some(sender.last_sent_nonce.map_or(nonce, |n| n.max(nonce)));
         }
     }
 

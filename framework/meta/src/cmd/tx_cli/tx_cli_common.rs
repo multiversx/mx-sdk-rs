@@ -3,21 +3,48 @@ use std::fs;
 use anyhow::{Context, Result, anyhow};
 use multiversx_sc::imports::Bech32Address;
 use multiversx_sc_snippets::{
+    TxDispatchSettings, TxKind,
     imports::{
-        BytesValue, Interactor, InterpretableFrom, InterpreterContext, ManagedArgBuffer,
-        ManagedBuffer, StaticApi,
+        BytesValue, Interactor, InteractorError, InterpretableFrom, InterpreterContext,
+        ManagedArgBuffer, ManagedBuffer, StaticApi, TxExpect,
     },
-    sdk::data::transaction::Transaction,
+    sdk::{data::transaction::Transaction, wallet::Wallet},
 };
 
 use serde_json::Value;
 
-pub use crate::cli::cli_args_sender::{load_relayer_wallet, load_wallet};
+use crate::cli::cli_args_sender::{self, SenderArgs};
 use crate::cli::cli_args_tx::{GatewayArgs, RelayerArgs, TxArgs};
+
+pub(super) fn load_wallet(sender: &SenderArgs) -> Result<Wallet, InteractorError> {
+    cli_args_sender::load_wallet(sender).map_err(InteractorError::Setup)
+}
+
+pub(super) fn load_relayer_wallet(
+    relayer_args: &RelayerArgs,
+) -> Result<Option<Wallet>, InteractorError> {
+    cli_args_sender::load_relayer_wallet(relayer_args).map_err(InteractorError::Setup)
+}
+
+/// Reads the contract code, for deploys and upgrades.
+pub(super) fn read_bytecode(path: &std::path::Path) -> Result<BytesValue, InteractorError> {
+    fs::read(path).map(BytesValue::from).map_err(|err| {
+        InteractorError::Setup(anyhow!(
+            "failed to read bytecode from {}: {err}",
+            path.display()
+        ))
+    })
+}
 
 /// Load a transaction from an mxpy-compatible interaction JSON file.
 /// Accepts both `{"emittedTransaction": {...}}` and `{"tx": {...}}` wrappers.
-pub(super) fn load_transaction_from_file(path: &std::path::Path) -> Result<Transaction> {
+pub(super) fn load_transaction_from_file(
+    path: &std::path::Path,
+) -> Result<Transaction, InteractorError> {
+    read_transaction(path).map_err(InteractorError::Setup)
+}
+
+fn read_transaction(path: &std::path::Path) -> Result<Transaction> {
     let content =
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
     let v: Value = serde_json::from_str(&content)
@@ -39,7 +66,13 @@ pub(super) fn load_transaction_from_file(path: &std::path::Path) -> Result<Trans
 
 /// Interpret a list of mandos-format argument strings (e.g. `0x1a`, `str:hello`, `42`)
 /// into a `ManagedArgBuffer` ready to be passed to `.arguments_raw()`.
-pub fn build_arg_buffer(arguments: &[String]) -> Result<ManagedArgBuffer<StaticApi>> {
+pub fn build_arg_buffer(
+    arguments: &[String],
+) -> Result<ManagedArgBuffer<StaticApi>, InteractorError> {
+    interpret_arg_buffer(arguments).map_err(InteractorError::Setup)
+}
+
+fn interpret_arg_buffer(arguments: &[String]) -> Result<ManagedArgBuffer<StaticApi>> {
     let context =
         InterpreterContext::new().with_dir(std::env::current_dir().context("failed to get cwd")?);
     let mut arg_buffer = ManagedArgBuffer::<StaticApi>::new();
@@ -51,13 +84,17 @@ pub fn build_arg_buffer(arguments: &[String]) -> Result<ManagedArgBuffer<StaticA
 }
 
 /// Create an interactor connected to `gateway`, with chain-simulator mode auto-detected,
-/// the explicit nonce override from `tx` applied, the gas price override applied, and
+/// the dispatch settings, nonce override and gas price override from `tx` applied, and
 /// the chain ID validated against `gateway.chain` (if given).
-pub(super) async fn create_interactor(gateway: &GatewayArgs, tx: &TxArgs) -> Result<Interactor> {
+pub(super) async fn create_interactor(
+    gateway: &GatewayArgs,
+    tx: &TxArgs,
+) -> Result<Interactor, InteractorError> {
     let mut interactor = Interactor::empty()
         .with_connection(&gateway.proxy)
         .await
-        .use_chain_simulator_auto();
+        .use_chain_simulator_auto()
+        .with_dispatch_settings(tx.dispatch_settings());
     interactor.override_next_tx_nonce = tx.nonce;
     apply_gas_price(&mut interactor, tx);
     validate_chain_id(&interactor, gateway)?;
@@ -70,23 +107,56 @@ fn apply_gas_price(interactor: &mut Interactor, tx_args: &TxArgs) {
     }
 }
 
-fn validate_chain_id(interactor: &Interactor, gateway_args: &GatewayArgs) -> Result<()> {
+fn validate_chain_id(
+    interactor: &Interactor,
+    gateway_args: &GatewayArgs,
+) -> Result<(), InteractorError> {
     if let Some(chain_id) = &gateway_args.chain {
         interactor.validate_chain_id(chain_id)?;
     }
     Ok(())
 }
 
+/// Parses a bech32 address argument.
+pub(super) fn parse_bech32_address(address: &str) -> Result<Bech32Address, InteractorError> {
+    Bech32Address::try_from_bech32_string(address.to_owned())
+        .map_err(|e| InteractorError::Setup(anyhow!("invalid address {address}: {e}")))
+}
+
+/// Dispatches a transaction loaded from a file (`send`, `sign`, `relay`), according to `settings`.
+///
+/// Connects to the gateway only if the transaction is sent, and then checks that the transaction
+/// was signed for the gateway's chain.
+pub(super) async fn dispatch_loaded_tx(
+    tx: Transaction,
+    gateway_proxy: &str,
+    settings: TxDispatchSettings,
+) -> Result<(), InteractorError> {
+    let mut interactor = Interactor::empty();
+    if settings.send.is_some() {
+        interactor = interactor
+            .with_connection(gateway_proxy)
+            .await
+            .use_chain_simulator_auto();
+        interactor.validate_chain_id(&tx.chain_id)?;
+    }
+    interactor
+        .with_dispatch_settings(settings)
+        .dispatch_and_check(&tx, TxKind::Other, Some(&TxExpect::ok()))
+        .await?;
+    Ok(())
+}
+
 pub async fn load_relayer_for_interactor(
     interactor: &mut Interactor,
     relayer_args: &RelayerArgs,
-) -> Result<Option<Bech32Address>> {
+) -> Result<Option<Bech32Address>, InteractorError> {
     let explicit_address = relayer_args
         .relayer
         .as_ref()
         .map(|address| {
             Bech32Address::try_from_bech32_string(address.clone())
-                .map_err(|e| anyhow!("invalid --relayer address: {e}"))
+                .map_err(|e| InteractorError::Setup(anyhow!("invalid --relayer address: {e}")))
         })
         .transpose()?;
 
@@ -97,11 +167,11 @@ pub async fn load_relayer_for_interactor(
     let wallet_address = interactor.register_wallet_bech32(wallet).await;
     if let Some(explicit_address) = explicit_address {
         if explicit_address != wallet_address {
-            return Err(anyhow!(
+            return Err(InteractorError::Setup(anyhow!(
                 "relayer wallet address {} does not match --relayer address {}",
                 wallet_address.to_bech32_str(),
                 explicit_address.to_bech32_str(),
-            ));
+            )));
         }
         Ok(Some(explicit_address))
     } else {

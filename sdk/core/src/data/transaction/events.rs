@@ -15,4 +15,10 @@ pub struct Events {
     pub topics: Vec<String>,
     #[serde(default)]
     pub data: LogData,
+
+    /// The complete list of data fields. `data` only holds the first one, or is empty.
+    ///
+    /// Not present in older responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_data: Option<Vec<String>>,
 }

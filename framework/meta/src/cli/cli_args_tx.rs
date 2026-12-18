@@ -1,4 +1,5 @@
 use clap::{Args, Subcommand};
+use multiversx_sc_snippets::{TxDispatchSettings, TxOutputTarget, TxReport, TxSendSettings};
 use std::path::PathBuf;
 
 pub use super::cli_args_sender::{RelayerArgs, SenderArgs};
@@ -45,8 +46,11 @@ pub struct GatewayArgs {
     #[arg(long = "proxy")]
     pub proxy: String,
 
-    /// Chain ID override (e.g. D for devnet, T for testnet, 1 for mainnet).
-    /// If omitted, the chain ID is taken from the network config automatically.
+    /// Expected chain ID (e.g. D for devnet, T for testnet, 1 for mainnet).
+    ///
+    /// Must match the gateway's chain ID when building a transaction, and the signed chain ID when relaying.
+    /// When signing a loaded transaction, sets its chain ID. If omitted, no check is made,
+    /// and new transactions take the chain ID from the gateway.
     #[arg(long = "chain")]
     pub chain: Option<String>,
 }
@@ -76,9 +80,15 @@ pub struct TxArgs {
     #[arg(long, default_value = "false", requires = "send")]
     pub wait_result: bool,
 
-    /// Path to write the signed tx JSON to. Defaults to stdout when --send is not set.
+    /// Path to write the signed tx JSON to. Defaults to stdout.
     #[arg(long)]
     pub outfile: Option<PathBuf>,
+}
+
+impl TxArgs {
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
+    }
 }
 
 /// Payment arguments: EGLD value and optional ESDT token transfers.
@@ -226,8 +236,9 @@ pub struct QueryArgs {
     #[arg(long, num_args = 0..)]
     pub arguments: Vec<String>,
 
-    #[command(flatten)]
-    pub gateway: GatewayArgs,
+    /// MultiversX proxy URL.
+    #[arg(long = "proxy")]
+    pub proxy: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
@@ -332,4 +343,35 @@ pub struct RelayArgs {
     /// Path to write the output to. Defaults to stdout.
     #[arg(long)]
     pub outfile: Option<PathBuf>,
+}
+
+impl SendArgs {
+    /// Always sends.
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), true, self.wait_result)
+    }
+}
+
+impl SignArgs {
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
+    }
+}
+
+impl RelayArgs {
+    pub fn dispatch_settings(&self) -> TxDispatchSettings {
+        dispatch_settings(self.outfile.clone(), self.send, self.wait_result)
+    }
+}
+
+fn dispatch_settings(
+    outfile: Option<PathBuf>,
+    send: bool,
+    wait_result: bool,
+) -> TxDispatchSettings {
+    TxDispatchSettings {
+        output: TxOutputTarget::file_or_stdout(outfile),
+        send: send.then_some(TxSendSettings { wait_result }),
+        report: TxReport::Results,
+    }
 }

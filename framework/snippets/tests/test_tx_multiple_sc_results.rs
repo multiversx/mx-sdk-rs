@@ -288,5 +288,24 @@ fn test_transaction_multiple_sc_results() {
     assert!(is_out_scr(
         &tx_on_network.smart_contract_results.get(2).unwrap()
     ));
-    let _ = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+
+    // `data` is null, the 7 data fields are in `additionalData`
+    let esdt_transfer_log = tx_response
+        .logs
+        .iter()
+        .find(|log| log.endpoint == "ESDTTransfer")
+        .unwrap();
+    assert_eq!(
+        esdt_transfer_log.data,
+        vec![
+            Vec::new(),
+            b"ESDTTransfer".to_vec(),
+            b"UTK-14d57d".to_vec(),
+            hex::decode("8ac7230489e80000").unwrap(),
+            b"swapTokensFixedInput".to_vec(),
+            b"WEGLD-a28c59".to_vec(),
+            hex::decode("e8d4a51000").unwrap(),
+        ]
+    );
 }

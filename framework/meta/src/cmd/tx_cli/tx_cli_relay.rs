@@ -1,17 +1,16 @@
 use anyhow::{Result, anyhow};
-use multiversx_sc_snippets::{Interactor, TxOutputFile};
+use multiversx_sc_snippets::{imports::InteractorError, sdk::data::transaction::Transaction};
 
-use super::tx_cli_common::{load_relayer_wallet, load_transaction_from_file};
+use super::tx_cli_common::{dispatch_loaded_tx, load_transaction_from_file};
+use crate::cli::cli_args_sender::load_relayer_wallet;
 use crate::cli::cli_args_tx::RelayArgs;
 
-pub async fn tx_relay(args: &RelayArgs) {
-    if let Err(e) = tx_relay_inner(args).await {
-        eprintln!("Error: {e:#}");
-        std::process::exit(1);
-    }
+pub async fn tx_relay(args: &RelayArgs) -> Result<(), InteractorError> {
+    let tx = relay_loaded_tx(args).map_err(InteractorError::Setup)?;
+    dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
 }
 
-async fn tx_relay_inner(args: &RelayArgs) -> Result<()> {
+fn relay_loaded_tx(args: &RelayArgs) -> Result<Transaction> {
     let relayer_wallet = load_relayer_wallet(&args.relayer)?.ok_or_else(|| {
         anyhow!("a relayer wallet is required: use --relayer-pem or --relayer-keyfile")
     })?;
@@ -41,25 +40,55 @@ async fn tx_relay_inner(args: &RelayArgs) -> Result<()> {
         ));
     }
 
-    if let Some(chain_id) = &args.gateway.chain {
-        tx.chain_id = chain_id.clone();
-    }
+    check_chain_id(&tx, args.gateway.chain.as_deref())?;
 
     let relayer_sig = relayer_wallet.sign_tx(&tx)?;
     tx.relayer_signature = Some(relayer_sig);
 
-    let output = TxOutputFile::from_transaction(tx)?;
+    Ok(tx)
+}
 
-    if args.send {
-        let interactor = Interactor::empty()
-            .with_connection(&args.gateway.proxy)
-            .await
-            .use_chain_simulator_auto();
-        interactor
-            .broadcast_and_save(output, args.outfile.as_deref(), args.wait_result)
-            .await?;
-    } else {
-        output.save_output(args.outfile.as_deref())?;
+/// The sender already signed the chain ID, so it cannot change here: `--chain` can only confirm it.
+fn check_chain_id(tx: &Transaction, chain_id: Option<&str>) -> Result<()> {
+    match chain_id {
+        Some(chain_id) if chain_id != tx.chain_id => Err(anyhow!(
+            "--chain {chain_id} does not match the chain ID signed by the sender, {}; \
+             sign the transaction again for chain {chain_id}",
+            tx.chain_id
+        )),
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tx_for_chain(chain_id: &str) -> Transaction {
+        let alice = "erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th";
+        serde_json::from_value(serde_json::json!({
+            "nonce": 0, "value": "0", "receiver": alice, "sender": alice,
+            "gasPrice": 1000000000, "gasLimit": 50000, "chainID": chain_id, "version": 2
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn chain_id_not_given() {
+        check_chain_id(&tx_for_chain("D"), None).unwrap();
+    }
+
+    #[test]
+    fn chain_id_matches() {
+        check_chain_id(&tx_for_chain("D"), Some("D")).unwrap();
+    }
+
+    #[test]
+    fn chain_id_mismatch() {
+        let err = check_chain_id(&tx_for_chain("D"), Some("T")).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("does not match the chain ID signed by the sender, D")
+        );
+    }
 }
