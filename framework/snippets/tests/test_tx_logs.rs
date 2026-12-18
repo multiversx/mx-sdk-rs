@@ -1,9 +1,14 @@
-use multiversx_sc_scenario::imports::ReturnCode;
+use multiversx_sc_scenario::{
+    imports::ReturnCode,
+    scenario_model::{
+        BytesValue, CheckLog, CheckLogList, CheckLogs, CheckValue, TxExpect, TxResponse,
+    },
+};
 use multiversx_sc_snippets::network_response;
 use multiversx_sdk::data::transaction::{ApiTransactionResult, GetTransactionResponse};
 
-#[test]
-fn test_tx_multiple_logs() {
+/// A gateway response, with log topics and data in base64, as the gateway sends them.
+fn multiple_logs_response() -> TxResponse {
     let data = r#"
     {
   "data": {
@@ -110,10 +115,65 @@ fn test_tx_multiple_logs() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    network_response::parse_tx_response(tx_on_network, ReturnCode::Success)
+}
+
+#[test]
+fn test_tx_multiple_logs() {
+    let tx_response = multiple_logs_response();
 
     assert!(tx_response.logs.len() == 3);
     assert_eq!(tx_response.logs[0].endpoint, "transferValueOnly");
     assert_eq!(tx_response.logs[1].endpoint, "writeLog");
     assert_eq!(tx_response.logs[2].endpoint, "completedTxEvent");
+}
+
+#[test]
+fn test_tx_logs_base64_decoded() {
+    let tx_response = multiple_logs_response();
+
+    let transfer_log = &tx_response.logs[0];
+    assert_eq!(
+        transfer_log.topics,
+        vec![
+            hex::decode("038d7ea4c68000").unwrap(), // 1000000000000000
+            tx_response.logs[1].topics[0].clone(),  // the receiver address, also in writeLog
+        ]
+    );
+    assert_eq!(transfer_log.topics[1].len(), 32);
+    assert_eq!(transfer_log.data, vec![b"DirectCall".to_vec()]);
+
+    let write_log = &tx_response.logs[1];
+    assert_eq!(write_log.data, vec![b"@6f6b".to_vec()]);
+
+    let completed_log = &tx_response.logs[2];
+    assert!(completed_log.data.is_empty());
+}
+
+#[test]
+fn test_tx_logs_expectation() {
+    let tx_response = multiple_logs_response();
+
+    let expect_transfer_data = |data: &str| TxExpect {
+        logs: CheckLogs::List(CheckLogList {
+            list: vec![CheckLog {
+                address: CheckValue::Star,
+                endpoint: CheckValue::Equal(BytesValue::from("str:transferValueOnly")),
+                topics: CheckValue::Equal(vec![
+                    CheckValue::Equal(BytesValue::from("1000000000000000")),
+                    CheckValue::Star,
+                ]),
+                data: CheckValue::Equal(vec![CheckValue::Equal(BytesValue::from(data))]),
+            }],
+            more_allowed_at_end: true,
+        }),
+        ..TxExpect::ok()
+    };
+
+    expect_transfer_data("str:DirectCall")
+        .check_response(&tx_response)
+        .unwrap();
+    expect_transfer_data("str:RGlyZWN0Q2FsbA==")
+        .check_response(&tx_response)
+        .unwrap_err();
 }
