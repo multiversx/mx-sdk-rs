@@ -24,7 +24,7 @@ pub async fn tx_query(args: &QueryArgs) -> Result<(), InteractorError> {
         args: hex_args,
     };
 
-    let proxy = GatewayHttpProxy::new(args.gateway.proxy.clone());
+    let proxy = GatewayHttpProxy::new(args.proxy.clone());
     let result = proxy
         .execute_vmquery(&req)
         .await

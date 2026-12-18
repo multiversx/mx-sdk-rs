@@ -40,12 +40,55 @@ fn relay_loaded_tx(args: &RelayArgs) -> Result<Transaction> {
         ));
     }
 
-    if let Some(chain_id) = &args.gateway.chain {
-        tx.chain_id = chain_id.clone();
-    }
+    check_chain_id(&tx, args.gateway.chain.as_deref())?;
 
     let relayer_sig = relayer_wallet.sign_tx(&tx)?;
     tx.relayer_signature = Some(relayer_sig);
 
     Ok(tx)
+}
+
+/// The sender already signed the chain ID, so it cannot change here: `--chain` can only confirm it.
+fn check_chain_id(tx: &Transaction, chain_id: Option<&str>) -> Result<()> {
+    match chain_id {
+        Some(chain_id) if chain_id != tx.chain_id => Err(anyhow!(
+            "--chain {chain_id} does not match the chain ID signed by the sender, {}; \
+             sign the transaction again for chain {chain_id}",
+            tx.chain_id
+        )),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tx_for_chain(chain_id: &str) -> Transaction {
+        let alice = "erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th";
+        serde_json::from_value(serde_json::json!({
+            "nonce": 0, "value": "0", "receiver": alice, "sender": alice,
+            "gasPrice": 1000000000, "gasLimit": 50000, "chainID": chain_id, "version": 2
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn chain_id_not_given() {
+        check_chain_id(&tx_for_chain("D"), None).unwrap();
+    }
+
+    #[test]
+    fn chain_id_matches() {
+        check_chain_id(&tx_for_chain("D"), Some("D")).unwrap();
+    }
+
+    #[test]
+    fn chain_id_mismatch() {
+        let err = check_chain_id(&tx_for_chain("D"), Some("T")).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("does not match the chain ID signed by the sender, D")
+        );
+    }
 }

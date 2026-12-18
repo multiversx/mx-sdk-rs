@@ -439,7 +439,8 @@ fn read_json(path: &std::path::Path) -> serde_json::Value {
 /// - without `--send`: the signed tx is only written (stdout is a single JSON document), exit 0;
 /// - `tx send` broadcasts a tx written earlier, and saves it with the hash and the result;
 /// - a tx that fails on-chain exits with code 2 (`call`, and `deploy`, which signs the tx itself);
-/// - a relayed tx without relayer signature is rejected before broadcasting, exit 1, with a hint.
+/// - a relayed tx without relayer signature is rejected before broadcasting, exit 1, with a hint;
+/// - a tx signed for another chain is rejected before broadcasting, exit 1.
 #[tokio::test]
 #[serial]
 #[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
@@ -452,6 +453,7 @@ async fn test_dispatch_modes() {
     let outfile_signed = outfiles_dir.join("dispatch-signed-cs.interaction.json");
     let outfile_sent = outfiles_dir.join("dispatch-sent-cs.interaction.json");
     let outfile_relayed = outfiles_dir.join("dispatch-relayed-unsigned-cs.interaction.json");
+    let outfile_devnet = outfiles_dir.join("dispatch-devnet-cs.interaction.json");
 
     let sc_meta_bin = env!("CARGO_BIN_EXE_sc-meta");
     generate_test_wallet(sc_meta_bin, "alice", &alice_pem_path);
@@ -586,6 +588,49 @@ async fn test_dispatch_modes() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("missing the relayer signature"));
     assert!(stderr.contains("sc-meta tx relay"));
+
+    // 5. Signed for devnet (D), then sent to the chain simulator: refused before broadcasting,
+    //    both by `tx sign --send` and by `tx send`.
+    let sign_for_devnet = [
+        "tx",
+        "sign",
+        "--infile",
+        outfile_signed.to_str().unwrap(),
+        "--pem",
+        alice_pem_path.to_str().unwrap(),
+        "--proxy",
+        CHAIN_SIMULATOR_URL,
+        "--chain",
+        "D",
+    ];
+    let mut args = sign_for_devnet.to_vec();
+    args.push("--send");
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("chain ID mismatch: expected D"));
+
+    let mut args = sign_for_devnet.to_vec();
+    args.extend(["--outfile", outfile_devnet.to_str().unwrap()]);
+    let output = run_sc_meta(sc_meta_bin, &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        read_json(&outfile_devnet)["emittedTransaction"]["chainID"],
+        "D"
+    );
+
+    let output = run_sc_meta(
+        sc_meta_bin,
+        &[
+            "tx",
+            "send",
+            "--proxy",
+            CHAIN_SIMULATOR_URL,
+            "--infile",
+            outfile_devnet.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("chain ID mismatch: expected D"));
 }
 
 fn generate_test_wallet(sc_meta_bin: &str, name: &str, path: &std::path::Path) {

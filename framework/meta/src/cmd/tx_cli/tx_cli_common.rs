@@ -125,7 +125,8 @@ pub(super) fn parse_bech32_address(address: &str) -> Result<Bech32Address, Inter
 
 /// Dispatches a transaction loaded from a file (`send`, `sign`, `relay`), according to `settings`.
 ///
-/// Connects to the gateway only if the transaction is sent.
+/// Connects to the gateway only if the transaction is sent, and then checks that the transaction
+/// was signed for the gateway's chain.
 pub(super) async fn dispatch_loaded_tx(
     tx: Transaction,
     gateway_proxy: &str,
@@ -137,6 +138,7 @@ pub(super) async fn dispatch_loaded_tx(
             .with_connection(gateway_proxy)
             .await
             .use_chain_simulator_auto();
+        interactor.validate_chain_id(&tx.chain_id)?;
     }
     interactor
         .with_dispatch_settings(settings)

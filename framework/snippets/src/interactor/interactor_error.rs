@@ -11,7 +11,8 @@ pub enum InteractorError {
     /// Building, writing, sending or awaiting a transaction.
     Dispatch(DispatchError),
 
-    /// The chain ID given by the user is not the one reported by the gateway.
+    /// The expected chain ID (given by the user, or signed in a loaded transaction)
+    /// is not the one reported by the gateway.
     ChainIdMismatch { given: String, gateway: String },
 
     /// A VM query failed, or returned an error.
@@ -28,7 +29,7 @@ impl fmt::Display for InteractorError {
             InteractorError::Dispatch(err) => err.fmt(f),
             InteractorError::ChainIdMismatch { given, gateway } => write!(
                 f,
-                "chain ID mismatch: {given} was given, but the gateway reports {gateway}"
+                "chain ID mismatch: expected {given}, but the gateway reports {gateway}"
             ),
             InteractorError::Query(err) => write!(f, "query failed: {err:#}"),
             InteractorError::Setup(err) => write!(f, "{err:#}"),

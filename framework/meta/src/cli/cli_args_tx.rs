@@ -46,8 +46,11 @@ pub struct GatewayArgs {
     #[arg(long = "proxy")]
     pub proxy: String,
 
-    /// Chain ID override (e.g. D for devnet, T for testnet, 1 for mainnet).
-    /// If omitted, the chain ID is taken from the network config automatically.
+    /// Expected chain ID (e.g. D for devnet, T for testnet, 1 for mainnet).
+    ///
+    /// Must match the gateway's chain ID when building a transaction, and the signed chain ID when relaying.
+    /// When signing a loaded transaction, sets its chain ID. If omitted, no check is made,
+    /// and new transactions take the chain ID from the gateway.
     #[arg(long = "chain")]
     pub chain: Option<String>,
 }
@@ -233,8 +236,9 @@ pub struct QueryArgs {
     #[arg(long, num_args = 0..)]
     pub arguments: Vec<String>,
 
-    #[command(flatten)]
-    pub gateway: GatewayArgs,
+    /// MultiversX proxy URL.
+    #[arg(long = "proxy")]
+    pub proxy: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
