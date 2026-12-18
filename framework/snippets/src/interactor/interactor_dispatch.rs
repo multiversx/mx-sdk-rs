@@ -108,7 +108,7 @@ where
     /// 3. Save the output file (before sending), so that the signed tx survives a broadcast failure.
     /// 4. Broadcast.
     /// 5. Not waiting for the result: save the output file with the hash, return `Interrupted`.
-    /// 6. Wait for the result.
+    /// 6. Wait for the result. If the gateway polling gives up, the outcome is unknown: `ResultTimeout`.
     /// 7. Save the output file (after sending), with the hash and the result.
     ///    This also happens if waiting failed, so that the hash is not lost.
     /// 8. Report the result, if `settings.report` says so, and return the response,
@@ -163,7 +163,7 @@ where
         output.save_output(&settings.output)?;
 
         // 8
-        let (tx_on_network, return_code) = wait_result.map_err(DispatchError::Gateway)?;
+        let (tx_on_network, return_code) = wait_result?;
         let tx_response = network_response::parse_tx_response(tx_on_network, return_code);
         if settings.report == TxReport::Results {
             print_tx_results(&tx_response);
@@ -200,12 +200,24 @@ where
         .into()
     }
 
+    /// The transaction result, as retrieved from the network.
+    ///
+    /// When polling gives up, `retrieve_tx_on_network` returns a made-up failed transaction
+    /// with `ReturnCode::NetworkTimeout`. That is not an execution result, so it becomes `ResultTimeout`.
     async fn wait_for_tx_result(
         &self,
         tx_hash: String,
-    ) -> anyhow::Result<(ApiTransactionResult, ReturnCode)> {
-        self.generate_blocks_until_tx_processed(&tx_hash).await?;
-        retrieve_tx_on_network(self.proxy(), tx_hash).await
+    ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
+        self.generate_blocks_until_tx_processed(&tx_hash)
+            .await
+            .map_err(DispatchError::Gateway)?;
+        let (tx_on_network, return_code) = retrieve_tx_on_network(self.proxy(), tx_hash.clone())
+            .await
+            .map_err(DispatchError::Gateway)?;
+        if return_code == ReturnCode::NetworkTimeout {
+            return Err(DispatchError::ResultTimeout { tx_hash });
+        }
+        Ok((tx_on_network, return_code))
     }
 }
 

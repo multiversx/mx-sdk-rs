@@ -25,6 +25,11 @@ pub enum DispatchError {
     /// The transaction cannot be broadcast as it is.
     InvalidTx(InvalidTx),
 
+    /// The transaction was sent, but its result could not be retrieved before the gateway polling gave up.
+    ///
+    /// Its outcome is unknown: it may still execute, successfully or not.
+    ResultTimeout { tx_hash: String },
+
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
 
@@ -49,6 +54,10 @@ impl fmt::Display for DispatchError {
             DispatchError::TxFailed(status) => status.fmt(f),
             DispatchError::ResultHandler(err) => err.fmt(f),
             DispatchError::InvalidTx(invalid) => write!(f, "invalid transaction: {invalid}"),
+            DispatchError::ResultTimeout { tx_hash } => write!(
+                f,
+                "transaction {tx_hash} was sent, but its result could not be retrieved; its outcome is unknown"
+            ),
             DispatchError::Simulate(gas_result) => match gas_result {
                 GasResult::GasUsed(gas) => write!(f, "unexpected gas simulation result: {gas}"),
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),

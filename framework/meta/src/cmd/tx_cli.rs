@@ -52,6 +52,9 @@ fn hint(err: &InteractorError) -> Option<&'static str> {
         InteractorError::Dispatch(DispatchError::InvalidTx(InvalidTx::MissingRelayerSignature)) => {
             Some("add the relayer signature first, with `sc-meta tx relay`")
         }
+        InteractorError::Dispatch(DispatchError::ResultTimeout { .. }) => {
+            Some("the transaction may still execute; look it up by hash before sending it again")
+        }
         _ => None,
     }
 }
