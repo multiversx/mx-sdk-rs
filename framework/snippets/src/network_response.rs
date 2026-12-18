@@ -18,6 +18,7 @@ pub fn parse_tx_response(tx: ApiTransactionResult, return_code: ReturnCode) -> T
     if !tx_error.is_success() {
         return TxResponse {
             tx_error,
+            logs: process_logs(&tx),
             tx_hash: process_tx_hash(&tx),
             ..Default::default()
         };
@@ -98,7 +99,15 @@ fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
     Vec::new()
 }
 
+/// The complete data list is in `additionalData`; `data` is only used for older responses, which lack it.
 fn extract_data(event: &Events) -> Vec<Vec<u8>> {
+    if let Some(additional_data) = &event.additional_data {
+        return additional_data
+            .iter()
+            .map(|data_field| decode_log_field(data_field))
+            .collect();
+    }
+
     let mut out: Vec<Vec<u8>> = Vec::new();
     event
         .data

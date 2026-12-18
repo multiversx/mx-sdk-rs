@@ -5,10 +5,13 @@ use multiversx_sc_scenario::{
     },
 };
 use multiversx_sc_snippets::network_response;
-use multiversx_sdk::data::transaction::{ApiTransactionResult, GetTransactionResponse};
+use multiversx_sdk::{
+    chain_core::std::base64_encode,
+    data::transaction::{ApiTransactionResult, Events, GetTransactionResponse, LogData},
+};
 
 /// A gateway response, with log topics and data in base64, as the gateway sends them.
-fn multiple_logs_response() -> TxResponse {
+fn multiple_logs_tx() -> ApiTransactionResult {
     let data = r#"
     {
   "data": {
@@ -115,7 +118,11 @@ fn multiple_logs_response() -> TxResponse {
         .data
         .unwrap()
         .transaction;
-    network_response::parse_tx_response(tx_on_network, ReturnCode::Success)
+    tx_on_network
+}
+
+fn multiple_logs_response() -> TxResponse {
+    network_response::parse_tx_response(multiple_logs_tx(), ReturnCode::Success)
 }
 
 #[test]
@@ -141,7 +148,8 @@ fn test_tx_logs_base64_decoded() {
         ]
     );
     assert_eq!(transfer_log.topics[1].len(), 32);
-    assert_eq!(transfer_log.data, vec![b"DirectCall".to_vec()]);
+    // from `additionalData`, the complete list, as in the Rust VM: call type, function name
+    assert_eq!(transfer_log.data, vec![b"DirectCall".to_vec(), Vec::new()]);
 
     let write_log = &tx_response.logs[1];
     assert_eq!(write_log.data, vec![b"@6f6b".to_vec()]);
@@ -154,7 +162,7 @@ fn test_tx_logs_base64_decoded() {
 fn test_tx_logs_expectation() {
     let tx_response = multiple_logs_response();
 
-    let expect_transfer_data = |data: &str| TxExpect {
+    let expect_transfer_data = |call_type: &str| TxExpect {
         logs: CheckLogs::List(CheckLogList {
             list: vec![CheckLog {
                 address: CheckValue::Star,
@@ -163,7 +171,10 @@ fn test_tx_logs_expectation() {
                     CheckValue::Equal(BytesValue::from("1000000000000000")),
                     CheckValue::Star,
                 ]),
-                data: CheckValue::Equal(vec![CheckValue::Equal(BytesValue::from(data))]),
+                data: CheckValue::Equal(vec![
+                    CheckValue::Equal(BytesValue::from(call_type)),
+                    CheckValue::Equal(BytesValue::from("")),
+                ]),
             }],
             more_allowed_at_end: true,
         }),
@@ -176,4 +187,39 @@ fn test_tx_logs_expectation() {
     expect_transfer_data("str:RGlyZWN0Q2FsbA==")
         .check_response(&tx_response)
         .unwrap_err();
+}
+
+/// Old gateway responses have no `additionalData`: the log data comes from `data`.
+#[test]
+fn test_tx_logs_without_additional_data() {
+    let mut tx = multiple_logs_tx();
+    let events = &mut tx.logs.as_mut().unwrap().events;
+    for event in events.iter_mut() {
+        event.additional_data = None;
+    }
+
+    let tx_response = network_response::parse_tx_response(tx, ReturnCode::Success);
+    assert_eq!(tx_response.logs[0].data, vec![b"DirectCall".to_vec()]);
+    assert!(tx_response.logs[2].data.is_empty());
+}
+
+/// The logs of a failed transaction are kept, so that they can be checked.
+#[test]
+fn test_tx_logs_on_failure() {
+    let mut tx = multiple_logs_tx();
+    let address = tx.logs.as_ref().unwrap().events[0].address.clone();
+    tx.logs.as_mut().unwrap().events.push(Events {
+        address,
+        identifier: "signalError".to_string(),
+        topics: vec![String::new(), base64_encode("some error")],
+        data: LogData::default(),
+        additional_data: None,
+    });
+
+    let tx_response = network_response::parse_tx_response(tx, ReturnCode::UserError);
+    assert_eq!(tx_response.tx_error.status, ReturnCode::UserError);
+    assert_eq!(tx_response.tx_error.message, "some error");
+    assert_eq!(tx_response.logs.len(), 4);
+    assert_eq!(tx_response.logs[3].endpoint, "signalError");
+    assert_eq!(tx_response.logs[3].topics[1], b"some error".to_vec());
 }

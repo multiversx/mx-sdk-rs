@@ -19,6 +19,10 @@ pub struct Sender {
     pub address: Address,
     pub hrp: Bech32Hrp,
     pub wallet: Wallet,
+
+    /// The next nonce, as reserved locally by broadcast transactions that may still be pending.
+    ///
+    /// Used when it is ahead of the network nonce.
     pub current_nonce: Option<u64>,
 }
 
@@ -74,26 +78,17 @@ where
             .expect("failed to retrieve account")
     }
 
-    /// Updates:
-    /// - the transaction with the nonce read from the network
-    /// - the sender's current_nonce
+    /// Sets the transaction nonce: the overridden one, if any,
+    /// otherwise the network nonce, or the locally reserved one, if higher (see `current_nonce`).
     ///
     /// Assumes that the transaction sender has already been set.
-    pub async fn set_tx_nonce_update_sender(&mut self, transaction: &mut Transaction) {
+    pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
         let sender_address = transaction.sender.as_address();
 
         let nonce = self.resolve_tx_nonce(sender_address).await;
 
-        // set tx nonce
         transaction.nonce = nonce;
         eprintln!("-- tx nonce: {}", transaction.nonce);
-
-        // update
-        let sender = self
-            .sender_map
-            .get_mut(sender_address)
-            .expect("the wallet that was supposed to sign is not registered");
-        sender.current_nonce = Some(nonce + 1);
     }
 
     pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
@@ -101,9 +96,23 @@ where
             eprintln!("sender's overridden nonce: {nonce}");
             nonce
         } else {
-            let nonce = self.recall_nonce(sender_address).await;
-            eprintln!("sender's recalled nonce: {nonce}");
-            nonce
+            let recalled = self.recall_nonce(sender_address).await;
+            let reserved = self
+                .sender_map
+                .get(sender_address)
+                .and_then(|sender| sender.current_nonce);
+            match reserved {
+                Some(reserved) if reserved > recalled => {
+                    eprintln!(
+                        "sender's nonce: {reserved} (recalled {recalled}, previous transactions still pending)"
+                    );
+                    reserved
+                }
+                _ => {
+                    eprintln!("sender's recalled nonce: {recalled}");
+                    recalled
+                }
+            }
         }
     }
 

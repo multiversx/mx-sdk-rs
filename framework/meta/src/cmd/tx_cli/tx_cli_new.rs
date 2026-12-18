@@ -38,7 +38,7 @@ pub async fn tx_new(args: &NewArgs) -> Result<(), InteractorError> {
     if !data_raw.is_empty() {
         tx.data = Some(base64_encode(&data_raw));
     }
-    interactor.set_tx_nonce_update_sender(&mut tx).await;
+    interactor.set_tx_nonce(&mut tx).await;
 
     interactor.sign_and_dispatch(tx).await?;
     Ok(())

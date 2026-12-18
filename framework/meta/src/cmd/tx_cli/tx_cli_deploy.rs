@@ -37,7 +37,7 @@ pub async fn tx_deploy(args: &DeployArgs) -> Result<(), InteractorError> {
         .opt_relayer(relayer_address_opt);
 
     let mut tx = tx_builder.into_sdk_transaction();
-    interactor.set_tx_nonce_update_sender(&mut tx).await;
+    interactor.set_tx_nonce(&mut tx).await;
 
     let contract_address = compute_new_address_bech32(&tx.sender, tx.nonce);
 
