@@ -10,8 +10,8 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxKind, TxOutputFile,
-    TxOutputTarget, TxReport,
+    DispatchError, ExplorerUrl, InteractorError, InvalidTx, ResultHandlerError, TxInterrupted,
+    TxKind, TxOutputFile, TxOutputTarget, TxReport,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -64,10 +64,12 @@ where
     pub async fn sign_and_dispatch(
         &mut self,
         mut transaction: Transaction,
-    ) -> Result<TxResponse, DispatchError> {
-        self.sign_tx(&mut transaction);
-        self.dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
-            .await
+    ) -> Result<TxResponse, InteractorError> {
+        self.sign_tx(&mut transaction)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
+            .await?;
+        Ok(tx_response)
     }
 
     /// Simulates `transaction` on the gateway, then prints and logs the result.
@@ -96,21 +98,21 @@ where
         transaction: &mut Transaction,
         gas_limit: &mut U64Value,
         kind: TxKind,
-    ) -> Result<(), DispatchError> {
+    ) -> Result<(), InteractorError> {
         if !SimulateGas::is_mandos_simulate_gas_marker(gas_limit) {
             return Ok(());
         }
 
         let sim_result = self.simulate_tx_gas(transaction, kind).await?;
         let Some(sim_gas) = sim_result.gas_used() else {
-            return Err(DispatchError::Simulate(sim_result));
+            return Err(DispatchError::Simulate(sim_result).into());
         };
         let gas = SimulateGas::adjust_simulated_gas(sim_gas);
         *gas_limit = gas.into();
         transaction.gas_limit = gas;
 
         // sign again, because gas changed
-        self.sign_tx(transaction);
+        self.sign_tx(transaction)?;
         Ok(())
     }
 

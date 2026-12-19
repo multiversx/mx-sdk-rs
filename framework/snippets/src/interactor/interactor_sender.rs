@@ -9,7 +9,7 @@ use multiversx_sdk::gateway::{
     GatewayAsyncService, GetAccountEsdtTokensRequest, GetAccountRequest, GetAccountStorageRequest,
 };
 
-use crate::InteractorBase;
+use crate::{DispatchError, InteractorBase, SigningError};
 
 /// A user account registered as a transaction sender.
 ///
@@ -31,14 +31,20 @@ impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
-    pub async fn recall_nonce(&self, address: &Address) -> u64 {
+    /// Fetches the account nonce from the network.
+    pub async fn recall_nonce(&self, address: &Address) -> Result<u64, DispatchError> {
+        let address = address.to_bech32(self.get_hrp());
         let account = self
             .proxy()
-            .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
+            .request(GetAccountRequest::new(&address))
             .await
-            .expect("failed to retrieve account nonce");
+            .map_err(|err| {
+                DispatchError::Gateway(
+                    err.context(format!("failed to retrieve the nonce of {address}")),
+                )
+            })?;
 
-        account.nonce
+        Ok(account.nonce)
     }
 
     pub async fn get_account(&self, address: &Address) -> Account {
@@ -83,21 +89,28 @@ where
     /// otherwise the network nonce, or the one after `last_sent_nonce`, if higher.
     ///
     /// Assumes that the transaction sender has already been set.
-    pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
+    pub async fn set_tx_nonce(
+        &mut self,
+        transaction: &mut Transaction,
+    ) -> Result<(), DispatchError> {
         let sender_address = transaction.sender.as_address();
 
-        let nonce = self.resolve_tx_nonce(sender_address).await;
+        let nonce = self.resolve_tx_nonce(sender_address).await?;
 
         transaction.nonce = nonce;
         eprintln!("-- tx nonce: {}", transaction.nonce);
+        Ok(())
     }
 
-    pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
+    pub(crate) async fn resolve_tx_nonce(
+        &mut self,
+        sender_address: &Address,
+    ) -> Result<u64, DispatchError> {
         if let Some(nonce) = self.override_next_tx_nonce.take() {
             eprintln!("sender's overridden nonce: {nonce}");
-            nonce
+            Ok(nonce)
         } else {
-            let recalled = self.recall_nonce(sender_address).await;
+            let recalled = self.recall_nonce(sender_address).await?;
             let after_last_sent = self
                 .sender_map
                 .get(sender_address)
@@ -108,11 +121,11 @@ where
                     eprintln!(
                         "sender's nonce: {next} (recalled {recalled}, previous transactions still pending)"
                     );
-                    next
+                    Ok(next)
                 }
                 _ => {
                     eprintln!("sender's recalled nonce: {recalled}");
-                    recalled
+                    Ok(recalled)
                 }
             }
         }
@@ -136,42 +149,47 @@ where
     /// `relayer_signature` field if its wallet is registered. If only a relayer
     /// address is present, the transaction is left without a relayer signature.
     ///
-    /// # Panics
-    ///
-    /// Panics if the sender's wallet is not registered.
-    pub fn sign_tx(&self, transaction: &mut Transaction) {
-        self.sign_tx_for_sender(transaction);
-        self.sign_tx_for_relayer(transaction);
+    /// Fails if the sender's wallet is not registered, or if a wallet cannot sign.
+    pub fn sign_tx(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
+        self.sign_tx_for_sender(transaction)?;
+        self.sign_tx_for_relayer(transaction)
     }
 
-    fn sign_tx_for_sender(&self, transaction: &mut Transaction) {
-        // read
+    fn sign_tx_for_sender(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
         let sender = self
             .sender_map
             .get(transaction.sender.as_address())
-            .expect("the wallet that was supposed to sign is not registered");
+            .ok_or_else(|| SigningError::NotRegistered(Box::new(transaction.sender.clone())))?;
 
-        // sign
-        let signature = sender
-            .wallet
-            .sign_tx(transaction)
-            .expect("failed to sign transaction");
+        let signature =
+            sender
+                .wallet
+                .sign_tx(transaction)
+                .map_err(|source| SigningError::Failed {
+                    address: Box::new(transaction.sender.clone()),
+                    source,
+                })?;
         transaction.signature = Some(signature);
+        Ok(())
     }
 
     /// Signs the transaction as the relayer (adds `relayer_signature`).
-    fn sign_tx_for_relayer(&self, transaction: &mut Transaction) {
+    fn sign_tx_for_relayer(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
         let Some(relayer_address) = &transaction.relayer else {
-            return;
+            return Ok(());
         };
         let Some(relayer) = self.sender_map.get(relayer_address.as_address()) else {
-            return;
+            return Ok(());
         };
         let sig = relayer
             .wallet
             .sign_tx(transaction)
-            .expect("failed to sign as relayer");
+            .map_err(|source| SigningError::Failed {
+                address: Box::new(relayer_address.clone()),
+                source,
+            })?;
         transaction.relayer_signature = Some(sig);
+        Ok(())
     }
 }
 
@@ -187,7 +205,10 @@ mod tests {
         let mut interactor = Interactor::empty();
         interactor.override_next_tx_nonce = Some(42);
 
-        assert_eq!(interactor.resolve_tx_nonce(&Address::zero()).await, 42);
+        assert_eq!(
+            interactor.resolve_tx_nonce(&Address::zero()).await.unwrap(),
+            42
+        );
         assert_eq!(interactor.override_next_tx_nonce, None);
     }
 
@@ -211,7 +232,7 @@ mod tests {
             relayer_signature: None,
         };
 
-        interactor.sign_tx_for_relayer(&mut transaction);
+        interactor.sign_tx_for_relayer(&mut transaction).unwrap();
 
         assert!(transaction.relayer_signature.is_none());
     }

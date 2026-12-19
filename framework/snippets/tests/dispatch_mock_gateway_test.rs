@@ -3,7 +3,8 @@
 use std::cell::{Cell, RefCell};
 
 use multiversx_sc_snippets::{
-    DispatchError, InteractorBase, TxDispatchSettings, TxSendSettings,
+    DispatchError, InteractorBase, InteractorError, SigningError, TxDispatchSettings,
+    TxSendSettings,
     sdk::{
         data::transaction::Transaction,
         gateway::{GatewayAsyncService, GatewayRequest},
@@ -28,6 +29,7 @@ struct MockGateway {
     account_nonce: Cell<u64>,
     polling: Cell<Polling>,
     fail_broadcast: Cell<bool>,
+    fail_account: Cell<bool>,
     sent_nonces: RefCell<Vec<u64>>,
 }
 
@@ -39,6 +41,7 @@ impl GatewayAsyncService for MockGateway {
             account_nonce: Cell::new(ACCOUNT_NONCE),
             polling: Cell::new(Polling::Outage),
             fail_broadcast: Cell::new(false),
+            fail_account: Cell::new(false),
             sent_nonces: RefCell::new(Vec::new()),
         }
     }
@@ -68,6 +71,9 @@ impl GatewayAsyncService for MockGateway {
                     .borrow_mut()
                     .push(tx["nonce"].as_u64().unwrap());
                 serde_json::json!({ "error": "", "code": "successful", "data": { "txHash": TX_HASH } })
+            }
+            endpoint if endpoint.starts_with("address/") && self.fail_account.get() => {
+                anyhow::bail!("account unavailable")
             }
             endpoint if endpoint.starts_with("address/") => serde_json::json!({
                 "error": "", "code": "successful",
@@ -130,9 +136,9 @@ fn transfer_from_alice() -> Transaction {
 /// Sets the nonce, signs and dispatches a transfer from alice; returns the nonce it got.
 async fn dispatch_transfer(
     interactor: &mut InteractorBase<MockGateway>,
-) -> Result<u64, DispatchError> {
+) -> Result<u64, InteractorError> {
     let mut tx = transfer_from_alice();
-    interactor.set_tx_nonce(&mut tx).await;
+    interactor.set_tx_nonce(&mut tx).await?;
     let nonce = tx.nonce;
     interactor.sign_and_dispatch(tx).await?;
     Ok(nonce)
@@ -151,7 +157,9 @@ async fn result_timeout_is_not_a_failed_tx() {
     interactor.register_wallet(alice_wallet()).await;
 
     match dispatch_transfer(&mut interactor).await {
-        Err(DispatchError::ResultTimeout { tx_hash }) => assert_eq!(tx_hash, TX_HASH),
+        Err(InteractorError::Dispatch(DispatchError::ResultTimeout { tx_hash })) => {
+            assert_eq!(tx_hash, TX_HASH)
+        }
         other => panic!("expected ResultTimeout, got {other:?}"),
     }
 }
@@ -163,7 +171,7 @@ async fn response_hash_from_broadcast() {
     interactor.proxy().polling.set(Polling::SuccessWithoutHash);
 
     let mut tx = transfer_from_alice();
-    interactor.set_tx_nonce(&mut tx).await;
+    interactor.set_tx_nonce(&mut tx).await.unwrap();
     let tx_response = interactor.sign_and_dispatch(tx).await.unwrap();
 
     let tx_hash = tx_response
@@ -211,6 +219,36 @@ async fn network_nonce_ahead_of_last_sent() {
     assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 10));
 }
 
+#[tokio::test]
+async fn unregistered_sender_is_a_signing_error() {
+    let mut interactor = mock_interactor().await;
+
+    match dispatch_transfer(&mut interactor).await {
+        Err(InteractorError::Signing(SigningError::NotRegistered(address))) => {
+            assert_eq!(*address, alice_wallet().to_address().to_bech32_default())
+        }
+        other => panic!("expected SigningError::NotRegistered, got {other:?}"),
+    }
+    assert!(interactor.proxy().sent_nonces.borrow().is_empty());
+}
+
+#[tokio::test]
+async fn nonce_retrieval_failure_is_a_gateway_error() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().fail_account.set(true);
+
+    let err = dispatch_transfer(&mut interactor).await.unwrap_err();
+    assert!(
+        matches!(err, InteractorError::Dispatch(DispatchError::Gateway(_))),
+        "{err}"
+    );
+    assert!(
+        err.to_string().contains("failed to retrieve the nonce"),
+        "{err}"
+    );
+}
+
 fn last_sent_nonce(interactor: &InteractorBase<MockGateway>) -> Option<u64> {
     interactor.sender_map[&alice_wallet().to_address()].last_sent_nonce
 }
@@ -234,7 +272,10 @@ async fn unsent_txs_reserve_no_nonce() {
     interactor.dispatch_settings = not_waiting();
     interactor.proxy().fail_broadcast.set(true);
     let err = dispatch_transfer(&mut interactor).await.unwrap_err();
-    assert!(matches!(err, DispatchError::Gateway(_)), "{err}");
+    assert!(
+        matches!(err, InteractorError::Dispatch(DispatchError::Gateway(_))),
+        "{err}"
+    );
 
     interactor.proxy().fail_broadcast.set(false);
     dispatch_transfer(&mut interactor).await.unwrap_err();

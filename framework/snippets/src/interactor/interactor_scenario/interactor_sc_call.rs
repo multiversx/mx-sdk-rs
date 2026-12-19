@@ -1,4 +1,4 @@
-use crate::{DispatchError, InteractorBase, TxKind};
+use crate::{InteractorBase, InteractorError, TxKind};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{ScCallStep, SetStateStep, TxCall},
@@ -27,8 +27,8 @@ where
     pub async fn sc_call_dispatch(
         &mut self,
         sc_call_step: &mut ScCallStep,
-    ) -> Result<(), DispatchError> {
-        let mut transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await;
+    ) -> Result<(), InteractorError> {
+        let mut transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await?;
         self.apply_simulated_gas(
             &mut transaction,
             &mut sc_call_step.tx.gas_limit,
@@ -64,18 +64,22 @@ where
     pub async fn sc_call_simulate(
         &mut self,
         sc_call_step: &ScCallStep,
-    ) -> Result<GasResult, DispatchError> {
-        let transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await;
-        self.simulate_tx_gas(&transaction, TxKind::ScCall).await
+    ) -> Result<GasResult, InteractorError> {
+        let transaction = self.tx_call_to_blockchain_signed_tx(sc_call_step).await?;
+        let gas_result = self.simulate_tx_gas(&transaction, TxKind::ScCall).await?;
+        Ok(gas_result)
     }
 
-    async fn tx_call_to_blockchain_signed_tx(&mut self, sc_call_step: &ScCallStep) -> Transaction {
+    async fn tx_call_to_blockchain_signed_tx(
+        &mut self,
+        sc_call_step: &ScCallStep,
+    ) -> Result<Transaction, InteractorError> {
         let mut transaction = self.tx_call_to_blockchain_tx(&sc_call_step.tx);
         // Set relayer field before signing — it is included in the signing bytes.
-        self.set_tx_nonce(&mut transaction).await;
-        self.sign_tx(&mut transaction);
+        self.set_tx_nonce(&mut transaction).await?;
+        self.sign_tx(&mut transaction)?;
 
-        transaction
+        Ok(transaction)
     }
 
     pub(crate) fn tx_call_to_blockchain_tx(&self, tx_call: &TxCall) -> Transaction {

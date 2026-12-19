@@ -77,7 +77,6 @@ where
         .world
         .sc_deploy_simulate(&step_wrapper.step)
         .await
-        .map_err(InteractorError::Dispatch)
 }
 
 impl<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH> InteractorRunAsync

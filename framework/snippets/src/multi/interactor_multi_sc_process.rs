@@ -20,7 +20,10 @@ where
     pub(crate) async fn resolve_senders_nonces(&mut self, senders: SenderSet) -> NextNonces {
         let mut next_nonces = NextNonces::new();
         for sender_address in senders {
-            let nonce = self.resolve_tx_nonce(&sender_address).await;
+            let nonce = self
+                .resolve_tx_nonce(&sender_address)
+                .await
+                .unwrap_or_else(|err| panic!("{err}"));
             next_nonces.insert(sender_address, nonce);
         }
         next_nonces

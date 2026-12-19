@@ -30,7 +30,6 @@ where
         .world
         .simulate_gas_transfer(step_wrapper.step)
         .await
-        .map_err(InteractorError::Dispatch)
 }
 
 async fn dispatch_async_transfer<'w, GatewayProxy, From, To, Payment, Gas>(
