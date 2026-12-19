@@ -1,6 +1,6 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
 use multiversx_sdk::{
-    chain_core::types::ReturnCode,
+    chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
     gateway::{GatewayAsyncService, SimulateTxRequest},
     retrieve_tx_on_network,
@@ -10,8 +10,8 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxKind, TxOutputFile,
-    TxOutputTarget, TxReport,
+    DispatchError, ExplorerUrl, InteractorError, InvalidTx, ResultHandlerError, TxInterrupted,
+    TxKind, TxOutputFile, TxOutputTarget, TxReport,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -64,10 +64,31 @@ where
     pub async fn sign_and_dispatch(
         &mut self,
         mut transaction: Transaction,
-    ) -> Result<TxResponse, DispatchError> {
-        self.sign_tx(&mut transaction);
-        self.dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
+    ) -> Result<TxResponse, InteractorError> {
+        self.sign_tx(&mut transaction)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
+            .await?;
+        Ok(tx_response)
+    }
+
+    /// Simulates `transaction` on the gateway, then prints and logs the result.
+    ///
+    /// A simulation that fails or runs out of gas is still an `Ok` [`GasResult`];
+    /// the error is for when the gateway could not run it.
+    pub(crate) async fn simulate_tx_gas(
+        &self,
+        transaction: &Transaction,
+        kind: TxKind,
+    ) -> Result<GasResult, DispatchError> {
+        let gas_result = self
+            .proxy()
+            .request(SimulateTxRequest(transaction))
             .await
+            .map_err(DispatchError::Gateway)?;
+        eprintln!("Gas simulation for the {kind}: {gas_result}.");
+        log::info!("Gas simulation for the {kind}: {gas_result}.");
+        Ok(gas_result)
     }
 
     /// If `gas_limit` is the simulate-gas marker, replaces it with the simulated gas
@@ -77,26 +98,21 @@ where
         transaction: &mut Transaction,
         gas_limit: &mut U64Value,
         kind: TxKind,
-    ) -> Result<(), DispatchError> {
+    ) -> Result<(), InteractorError> {
         if !SimulateGas::is_mandos_simulate_gas_marker(gas_limit) {
             return Ok(());
         }
 
-        let sim_result = self
-            .proxy()
-            .request(SimulateTxRequest(&*transaction))
-            .await
-            .map_err(DispatchError::Gateway)?;
-        eprintln!("Gas simulation for the {kind}: {sim_result}.");
+        let sim_result = self.simulate_tx_gas(transaction, kind).await?;
         let Some(sim_gas) = sim_result.gas_used() else {
-            return Err(DispatchError::Simulate(sim_result));
+            return Err(DispatchError::Simulate(sim_result).into());
         };
         let gas = SimulateGas::adjust_simulated_gas(sim_gas);
         *gas_limit = gas.into();
         transaction.gas_limit = gas;
 
         // sign again, because gas changed
-        self.sign_tx(transaction);
+        self.sign_tx(transaction)?;
         Ok(())
     }
 
@@ -176,7 +192,7 @@ where
     ///
     /// The part of the algorithm that is the same for SC calls, deploys, transfers and the CLI.
     /// A failed transaction is an error, unless `expect` says otherwise.
-    /// See [`Self::dispatch_signed_tx`] for the steps.
+    /// See `dispatch_signed_tx` for the steps.
     pub async fn dispatch_and_check(
         &mut self,
         transaction: &Transaction,

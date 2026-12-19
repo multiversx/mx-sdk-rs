@@ -1,6 +1,6 @@
 use basic_features_interact::{BasicFeaturesInteract, Config};
 use multiversx_sc_snippets::{
-    DispatchError, InteractorRunAsync, InteractorSimulateGasAsync,
+    DispatchError, InteractorError, InteractorRunAsync, InteractorSimulateGasAsync,
     imports::*,
     multiversx_sc_scenario::scenario_model::{CheckLog, CheckLogList, CheckLogs, CheckValue},
     test_wallets,
@@ -162,7 +162,10 @@ async fn simulator_log_expectation_test() {
         .await
         .expect_err("a wrong log data expectation should be rejected");
     assert!(
-        matches!(err, DispatchError::ResultHandler(_)),
+        matches!(
+            err,
+            InteractorError::Dispatch(DispatchError::ResultHandler(_))
+        ),
         "unexpected error: {err}"
     );
 }

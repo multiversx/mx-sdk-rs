@@ -1,5 +1,5 @@
 use multiversx_sc_scenario::imports::NotPayable;
-use multiversx_sc_snippets::imports::{InteractorDispatchAsync, InteractorError, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{InteractorError, InteractorRunAsync, ReturnsRawResult};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
@@ -38,7 +38,7 @@ pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<(), InteractorError> {
         .arguments_raw(arg_buffer)
         .opt_relayer(relayer_address_opt)
         .returns(ReturnsRawResult)
-        .dispatch()
+        .try_run()
         .await;
 
     result?;
