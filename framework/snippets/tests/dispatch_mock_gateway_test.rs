@@ -23,6 +23,8 @@ enum Polling {
     Outage,
     /// The transaction is executed successfully; its info does not contain the hash.
     SuccessWithoutHash,
+    /// The transaction is executed successfully, but one of its log topics is not valid base64.
+    SuccessWithInvalidLog,
 }
 
 struct MockGateway {
@@ -84,22 +86,36 @@ impl GatewayAsyncService for MockGateway {
             }),
             endpoint if endpoint.ends_with("/process-status") => match self.polling.get() {
                 Polling::Outage => anyhow::bail!("gateway unavailable: {endpoint}"),
-                Polling::SuccessWithoutHash => serde_json::json!({
+                Polling::SuccessWithoutHash | Polling::SuccessWithInvalidLog => serde_json::json!({
                     "error": "", "code": "successful",
                     "data": { "status": "success", "reason": "" }
                 }),
             },
-            endpoint if endpoint.starts_with("transaction/") => serde_json::json!({
-                "error": "", "code": "successful",
-                "data": { "transaction": {
-                    "type": "normal", "nonce": ACCOUNT_NONCE, "round": 1, "epoch": 1, "value": "0",
-                    "receiver": test_wallets::alice().to_address().to_bech32_default().to_string(),
-                    "sender": test_wallets::alice().to_address().to_bech32_default().to_string(),
-                    "gasPrice": 1000000000, "gasLimit": 50000, "sourceShard": 0,
-                    "destinationShard": 0, "processingTypeOnDestination": "MoveBalance",
-                    "status": "success"
-                }}
-            }),
+            endpoint if endpoint.starts_with("transaction/") => {
+                let logs = match self.polling.get() {
+                    Polling::SuccessWithInvalidLog => serde_json::json!({
+                        "address": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                        "events": [{
+                            "address": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                            "identifier": "someEvent",
+                            "topics": ["not base64!"]
+                        }]
+                    }),
+                    _ => serde_json::Value::Null,
+                };
+                serde_json::json!({
+                    "error": "", "code": "successful",
+                    "data": { "transaction": {
+                        "logs": logs,
+                        "type": "normal", "nonce": ACCOUNT_NONCE, "round": 1, "epoch": 1, "value": "0",
+                        "receiver": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                        "sender": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                        "gasPrice": 1000000000, "gasLimit": 50000, "sourceShard": 0,
+                        "destinationShard": 0, "processingTypeOnDestination": "MoveBalance",
+                        "status": "success"
+                    }}
+                })
+            }
             endpoint => anyhow::bail!("unexpected request: {endpoint}"),
         };
         request.process_json(serde_json::from_value(json)?)
@@ -247,6 +263,26 @@ async fn nonce_retrieval_failure_is_a_gateway_error() {
         err.to_string().contains("failed to retrieve the nonce"),
         "{err}"
     );
+}
+
+/// The transaction was executed, but its result cannot be decoded: the error carries the hash.
+#[tokio::test]
+async fn undecodable_result_is_an_invalid_response() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor
+        .proxy()
+        .polling
+        .set(Polling::SuccessWithInvalidLog);
+
+    match dispatch_transfer(&mut interactor).await {
+        Err(InteractorError::Dispatch(DispatchError::InvalidResponse { tx_hash, error })) => {
+            assert_eq!(tx_hash, TX_HASH);
+            assert_eq!(error.item, "log topic");
+            assert_eq!(error.value, "not base64!");
+        }
+        other => panic!("expected InvalidResponse, got {other:?}"),
+    }
 }
 
 fn last_sent_nonce(interactor: &InteractorBase<MockGateway>) -> Option<u64> {

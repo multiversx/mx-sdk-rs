@@ -206,7 +206,8 @@ fn test_tx_payable_features_egld() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     let expected: Vec<u8> = vec![
         0, 0, 0, 4, 69, 71, 76, 68, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 39, 16, 0, 0, 0, 14, 82,

@@ -288,7 +288,8 @@ fn test_transaction_multiple_sc_results() {
     assert!(is_out_scr(
         &tx_on_network.smart_contract_results.get(2).unwrap()
     ));
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     // `data` is null, the 7 data fields are in `additionalData`
     let esdt_transfer_log = tx_response

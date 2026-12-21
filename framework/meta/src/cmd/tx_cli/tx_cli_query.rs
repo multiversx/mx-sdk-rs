@@ -42,6 +42,7 @@ pub async fn tx_query(args: &QueryArgs) -> Result<(), InteractorError> {
     let return_data: Vec<String> = result
         .data
         .return_data_base64_decode()
+        .map_err(InteractorError::Query)?
         .into_iter()
         .map(|bytes| hex::encode(&bytes))
         .collect();

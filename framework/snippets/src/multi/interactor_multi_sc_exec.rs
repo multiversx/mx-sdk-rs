@@ -31,7 +31,9 @@ where
 
         for (i, sc_call_step) in buffer.refs.iter_mut().enumerate() {
             let (tx, return_code) = results.get(i).unwrap().clone();
-            sc_call_step.set_response(network_response::parse_tx_response(tx, return_code));
+            let tx_response = network_response::parse_tx_response(tx, return_code)
+                .unwrap_or_else(|err| panic!("{err}"));
+            sc_call_step.set_response(tx_response);
         }
 
         for step in buffer.refs.iter_mut() {

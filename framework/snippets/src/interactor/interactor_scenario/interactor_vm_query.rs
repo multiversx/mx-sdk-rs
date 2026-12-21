@@ -41,7 +41,10 @@ where
             .map_err(InteractorError::Query)?;
 
         if result.data.is_ok() {
-            let raw_results = result.data.return_data_base64_decode();
+            let raw_results = result
+                .data
+                .return_data_base64_decode()
+                .map_err(InteractorError::Query)?;
             step.save_response(TxResponse::from_raw_results(raw_results));
         } else {
             log::error!(

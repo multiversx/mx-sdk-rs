@@ -4,6 +4,7 @@ use multiversx_sc_scenario::scenario_model::{TxExpectMismatch, TxResponseStatus}
 use multiversx_sdk::chain_core::types::GasResult;
 
 use super::TxOutputTarget;
+use crate::network_response::InvalidResponse;
 
 /// Everything that can prevent `dispatch()` from producing the handled result of a transaction.
 ///
@@ -29,6 +30,14 @@ pub enum DispatchError {
     ///
     /// Its outcome is unknown: it may still execute, successfully or not.
     ResultTimeout { tx_hash: String },
+
+    /// The transaction was executed, but its result, as returned by the gateway, could not be decoded.
+    ///
+    /// Its outcome is known to the network, but not to the interactor: check it by its hash.
+    InvalidResponse {
+        tx_hash: String,
+        error: InvalidResponse,
+    },
 
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
@@ -58,6 +67,10 @@ impl fmt::Display for DispatchError {
                 f,
                 "transaction {tx_hash} was sent, but its result could not be retrieved; its outcome is unknown"
             ),
+            DispatchError::InvalidResponse { tx_hash, error } => write!(
+                f,
+                "transaction {tx_hash} was executed, but its result could not be decoded: {error}"
+            ),
             DispatchError::Simulate(gas_result) => match gas_result {
                 GasResult::GasUsed(gas) => write!(f, "unexpected gas simulation result: {gas}"),
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),
@@ -74,6 +87,7 @@ impl std::error::Error for DispatchError {
         match self {
             DispatchError::Gateway(err) => Some(err.as_ref()),
             DispatchError::Io(err) => Some(err),
+            DispatchError::InvalidResponse { error, .. } => Some(error),
             _ => None,
         }
     }

@@ -127,7 +127,8 @@ where
     /// 6. Wait for the result. If the gateway polling gives up, the outcome is unknown: `ResultTimeout`.
     /// 7. Save the output file (after sending), with the hash and the result.
     ///    This also happens if waiting failed, so that the hash is not lost.
-    /// 8. Report the result, if `settings.report` says so, and return the response,
+    /// 8. Parse the result ([`DispatchError::InvalidResponse`] if it cannot be decoded),
+    ///    report it, if `settings.report` says so, and return the response,
     ///    which is not checked: that is up to the caller.
     ///
     /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`, the CLI) run the steps
@@ -181,7 +182,9 @@ where
 
         // 8
         let (tx_on_network, return_code) = wait_result?;
-        let tx_response = network_response::parse_tx_response(tx_on_network, return_code);
+        let tx_hash = output.emitted_transaction_hash.clone();
+        let tx_response = network_response::parse_tx_response(tx_on_network, return_code)
+            .map_err(|error| DispatchError::InvalidResponse { tx_hash, error })?;
         if settings.report == TxReport::Results {
             print_tx_results(&tx_response);
         }
