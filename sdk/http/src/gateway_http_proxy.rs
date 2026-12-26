@@ -48,9 +48,9 @@ impl GatewayHttpProxy {
 
         let mut request_builder = self.client.request(reqwest_method(method), url);
         if let Some(payload) = request.get_payload() {
-            if log::log_enabled!(log::Level::Trace)
-                && let Ok(payload_json) = serde_json::to_string(payload)
-            {
+            if log::log_enabled!(log::Level::Trace) {
+                let payload_json = serde_json::to_string(payload)
+                    .unwrap_or_else(|err| format!("<not serializable: {err}>"));
                 log::trace!("{method} payload: {payload_json}");
             }
             request_builder = request_builder.json(&payload);
