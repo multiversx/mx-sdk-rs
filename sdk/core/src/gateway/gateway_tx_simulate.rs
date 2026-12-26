@@ -1,8 +1,7 @@
 use crate::data::transaction::{SimulateGasTransactionResponse, Transaction};
-use anyhow::anyhow;
 use multiversx_chain_core::types::GasResult;
 
-use super::{GatewayRequest, GatewayRequestType, TRANSACTION_COST_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, TRANSACTION_COST_ENDPOINT};
 
 /// Sends a single transaction.
 pub struct SimulateTxRequest<'a>(pub &'a Transaction);
@@ -27,9 +26,9 @@ impl GatewayRequest for SimulateTxRequest<'_> {
         TRANSACTION_COST_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             // the endpoint reports 0 gas units when the simulated transaction fails,
             // the reason is in the return message
             Some(b) if b.return_message.is_empty() => Ok(GasResult::GasUsed(b.tx_gas_units)),

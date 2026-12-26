@@ -1,6 +1,8 @@
 use crate::data::api::ApiEvent;
 
-use super::{API_EVENTS_ENDPOINT, GatewayRequest, GatewayRequestType, encode_query_value};
+use super::{
+    API_EVENTS_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType, encode_query_value,
+};
 
 /// Retrieves a page of events with a given identifier (e.g. `SCDeploy`, `SCUpgrade`) from the
 /// MultiversX API, across the whole network, newest first.
@@ -59,7 +61,7 @@ impl GatewayRequest for ApiGetEventsRequest<'_> {
         endpoint
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }

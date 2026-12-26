@@ -1,7 +1,6 @@
 use crate::data::vm::{ResponseVmValue, VMQueryInput, VmValuesResponseData};
-use anyhow::anyhow;
 
-use super::{GatewayRequest, GatewayRequestType, VM_VALUES_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, VM_VALUES_ENDPOINT};
 
 /// Executes a VM query.
 pub struct VMQueryRequest<'a>(pub &'a VMQueryInput);
@@ -23,9 +22,9 @@ impl GatewayRequest for VMQueryRequest<'_> {
         VM_VALUES_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b),
         }
     }

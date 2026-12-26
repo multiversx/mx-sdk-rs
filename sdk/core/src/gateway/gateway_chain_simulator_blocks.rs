@@ -1,9 +1,8 @@
-use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 
 use super::{
     GENERATE_BLOCKS_ENDPOINT, GENERATE_BLOCKS_UNTIL_EPOCH_REACHED_ENDPOINT,
-    GENERATE_BLOCKS_UNTIL_TX_PROCESSED_ENDPOINT, GatewayRequest, GatewayRequestType,
+    GENERATE_BLOCKS_UNTIL_TX_PROCESSED_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,10 +57,10 @@ impl GatewayRequest for ChainSimulatorGenerateBlocksRequest {
         self.query.clone()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
             "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }

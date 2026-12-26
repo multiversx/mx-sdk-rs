@@ -38,7 +38,12 @@ where
             .proxy()
             .request(VMQueryRequest(&req))
             .await
-            .map_err(InteractorError::Query)?;
+            .map_err(|err| {
+                InteractorError::gateway(
+                    format!("run the VM query {} on {}", req.func_name, req.sc_address),
+                    err,
+                )
+            })?;
 
         if result.data.is_ok() {
             let raw_results = result

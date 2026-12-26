@@ -3484,6 +3484,7 @@ dependencies = [
  "js-sys",
  "log",
  "multiversx-sdk",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

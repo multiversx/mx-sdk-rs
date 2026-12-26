@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use anyhow::Error;
 use multiversx_sc_scenario::imports::{Bech32Address, RustBigUint};
 use multiversx_sdk::gateway::{
     ChainSimulatorAddKeysRequest, ChainSimulatorGenerateBlocksRequest,
     ChainSimulatorSendFundsRequest, ChainSimulatorSetStateOverwriteRequest,
-    ChainSimulatorSetStateRequest, GatewayAsyncService, SetStateAccount,
+    ChainSimulatorSetStateRequest, GatewayAsyncService, GatewayError, SetStateAccount,
 };
 
 use crate::InteractorBase;
@@ -26,7 +25,7 @@ where
     GatewayProxy: GatewayAsyncService,
 {
     /// Send funds to a user account on the chain simulator. The amount is fixed to 100 EGLD.
-    pub async fn send_user_funds(&self, receiver: &Bech32Address) -> Result<String, Error> {
+    pub async fn send_user_funds(&self, receiver: &Bech32Address) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -36,7 +35,7 @@ where
             .await
     }
 
-    pub async fn generate_blocks(&self, num_blocks: u64) -> Result<String, Error> {
+    pub async fn generate_blocks(&self, num_blocks: u64) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -46,7 +45,7 @@ where
             .await
     }
 
-    pub async fn add_key(&self, key: Vec<u8>) -> Result<String, Error> {
+    pub async fn add_key(&self, key: Vec<u8>) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -56,7 +55,10 @@ where
             .await
     }
 
-    pub async fn generate_blocks_until_epoch(&self, epoch_number: u64) -> Result<String, Error> {
+    pub async fn generate_blocks_until_epoch(
+        &self,
+        epoch_number: u64,
+    ) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -76,7 +78,10 @@ where
             .expect("Failed to generate blocks until all activations");
     }
 
-    pub async fn generate_blocks_until_tx_processed(&self, tx_hash: &str) -> Result<String, Error> {
+    pub async fn generate_blocks_until_tx_processed(
+        &self,
+        tx_hash: &str,
+    ) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -88,7 +93,7 @@ where
             .await
     }
 
-    pub async fn set_state(&self, accounts: Vec<SetStateAccount>) -> Result<String, Error> {
+    pub async fn set_state(&self, accounts: Vec<SetStateAccount>) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -101,7 +106,7 @@ where
     pub async fn set_state_overwrite(
         &self,
         accounts: Vec<SetStateAccount>,
-    ) -> Result<String, Error> {
+    ) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -113,7 +118,7 @@ where
             .await
     }
 
-    pub async fn set_state_for_saved_accounts(&self) -> Result<String, Error> {
+    pub async fn set_state_for_saved_accounts(&self) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
@@ -167,7 +172,7 @@ where
         &mut self,
         address: &Bech32Address,
         amount: &RustBigUint,
-    ) -> Result<String, Error> {
+    ) -> Result<String, GatewayError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }

@@ -6,10 +6,19 @@ use multiversx_sdk::chain_core::std::Bech32Hrp;
 use multiversx_sdk::data::account::Account;
 use multiversx_sdk::data::esdt::EsdtBalance;
 use multiversx_sdk::gateway::{
-    GatewayAsyncService, GetAccountEsdtTokensRequest, GetAccountRequest, GetAccountStorageRequest,
+    GatewayAsyncService, GatewayError, GetAccountEsdtTokensRequest, GetAccountRequest,
+    GetAccountStorageRequest,
 };
 
-use crate::{DispatchError, InteractorBase, SigningError};
+use crate::{DispatchError, InteractorBase, InteractorError, SigningError};
+
+fn account_request_error(
+    err: GatewayError,
+    what: &str,
+    address: &Bech32Address,
+) -> InteractorError {
+    InteractorError::gateway(format!("retrieve the {what} of {address}"), err)
+}
 
 /// A user account registered as a transaction sender.
 ///
@@ -39,50 +48,113 @@ where
             .request(GetAccountRequest::new(&address))
             .await
             .map_err(|err| {
-                DispatchError::Gateway(
-                    err.context(format!("failed to retrieve the nonce of {address}")),
-                )
+                DispatchError::gateway(format!("retrieve the nonce of {address}"), err)
             })?;
 
         Ok(account.nonce)
     }
 
-    pub async fn get_account(&self, address: &Address) -> Account {
+    /// Fetches an account from the network.
+    pub async fn try_get_account(&self, address: &Address) -> Result<Account, InteractorError> {
+        let address = address.to_bech32(self.get_hrp());
         self.proxy()
-            .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
+            .request(GetAccountRequest::new(&address))
             .await
-            .expect("failed to retrieve account")
+            .map_err(|err| account_request_error(err, "account", &address))
     }
 
-    pub async fn get_account_storage(&self, address: &Address) -> HashMap<String, String> {
-        self.proxy()
-            .request(GetAccountStorageRequest::new(
-                &address.to_bech32(self.get_hrp()),
-            ))
+    /// Fetches an account from the network.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account`].
+    pub async fn get_account(&self, address: &Address) -> Account {
+        self.try_get_account(address)
             .await
-            .expect("failed to retrieve account")
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    /// Fetches the storage of an account, as hex-encoded key-value pairs.
+    pub async fn try_get_account_storage(
+        &self,
+        address: &Address,
+    ) -> Result<HashMap<String, String>, InteractorError> {
+        let address = address.to_bech32(self.get_hrp());
+        self.proxy()
+            .request(GetAccountStorageRequest::new(&address))
+            .await
+            .map_err(|err| account_request_error(err, "storage", &address))
+    }
+
+    /// Fetches the storage of an account, as hex-encoded key-value pairs.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account_storage`].
+    pub async fn get_account_storage(&self, address: &Address) -> HashMap<String, String> {
+        self.try_get_account_storage(address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    /// Fetches the on-chain owner of `contract` and returns it as a [`Bech32Address`]
+    /// if that owner is a registered wallet, or `None` otherwise
+    /// (also when the gateway returns an owner address that is not valid bech32).
+    pub async fn try_get_registered_owner(
+        &self,
+        contract: &Address,
+    ) -> Result<Option<Bech32Address>, InteractorError> {
+        let account = self.try_get_account(contract).await?;
+        let Some(owner_str) = account.owner_address.filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        let Ok(owner) = Bech32Address::try_from_bech32_string(owner_str.clone()) else {
+            log::warn!(
+                "the gateway returned an invalid owner address {owner_str:?} for contract {}",
+                contract.to_bech32(self.get_hrp())
+            );
+            return Ok(None);
+        };
+        if self.is_registered_wallet(owner.as_address()) {
+            Ok(Some(owner))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Fetches the on-chain owner of `contract` and returns it as a [`Bech32Address`]
     /// if that owner is a registered wallet, or `None` otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_registered_owner`].
     pub async fn get_registered_owner(&self, contract: &Address) -> Option<Bech32Address> {
-        let account = self.get_account(contract).await;
-        let owner_str = account.owner_address.filter(|s| !s.is_empty())?;
-        let owner = Bech32Address::from_bech32_string(owner_str);
-        if self.is_registered_wallet(owner.as_address()) {
-            Some(owner)
-        } else {
-            None
-        }
+        self.try_get_registered_owner(contract)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
-    pub async fn get_account_esdt(&self, address: &Address) -> HashMap<String, EsdtBalance> {
+    /// Fetches the ESDT balances of an account, by token identifier.
+    pub async fn try_get_account_esdt(
+        &self,
+        address: &Address,
+    ) -> Result<HashMap<String, EsdtBalance>, InteractorError> {
+        let address = address.to_bech32(self.get_hrp());
         self.proxy()
-            .request(GetAccountEsdtTokensRequest::new(
-                &address.to_bech32(self.get_hrp()),
-            ))
+            .request(GetAccountEsdtTokensRequest::new(&address))
             .await
-            .expect("failed to retrieve account")
+            .map_err(|err| account_request_error(err, "ESDT tokens", &address))
+    }
+
+    /// Fetches the ESDT balances of an account, by token identifier.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account_esdt`].
+    pub async fn get_account_esdt(&self, address: &Address) -> HashMap<String, EsdtBalance> {
+        self.try_get_account_esdt(address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Sets the transaction nonce: the overridden one, if any,

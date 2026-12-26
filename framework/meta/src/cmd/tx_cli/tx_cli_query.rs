@@ -25,10 +25,12 @@ pub async fn tx_query(args: &QueryArgs) -> Result<(), InteractorError> {
     };
 
     let proxy = GatewayHttpProxy::new(args.proxy.clone());
-    let result = proxy
-        .execute_vmquery(&req)
-        .await
-        .map_err(|err| InteractorError::Query(anyhow!("VM query failed: {err:#}")))?;
+    let result = proxy.execute_vmquery(&req).await.map_err(|err| {
+        InteractorError::gateway(
+            format!("run the VM query {} on {}", req.func_name, req.sc_address),
+            err,
+        )
+    })?;
 
     if !result.data.is_ok() {
         return Err(InteractorError::Query(anyhow!(

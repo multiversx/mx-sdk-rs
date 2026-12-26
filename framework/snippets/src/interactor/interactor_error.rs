@@ -1,5 +1,7 @@
 use std::fmt;
 
+use multiversx_sdk::gateway::GatewayError;
+
 use super::{DispatchError, SigningError};
 
 /// Everything that can go wrong when using the interactor framework.
@@ -18,8 +20,18 @@ pub enum InteractorError {
     /// is not the one reported by the gateway.
     ChainIdMismatch { given: String, gateway: String },
 
-    /// A VM query failed, or returned an error.
+    /// A VM query ran and returned an error, or its result could not be decoded.
+    ///
+    /// A gateway failure while running it is [`InteractorError::Gateway`].
     Query(anyhow::Error),
+
+    /// A gateway request outside of dispatching a transaction failed:
+    /// running a VM query, fetching account data, funding a wallet on the chain simulator.
+    Gateway {
+        /// What was being done, e.g. "retrieve the account of erd1..."; displayed after "failed to".
+        action: String,
+        error: GatewayError,
+    },
 
     /// Anything that happens before a transaction or query can run:
     /// loading wallets and files, parsing arguments, connecting to the gateway.
@@ -27,6 +39,13 @@ pub enum InteractorError {
 }
 
 impl InteractorError {
+    pub fn gateway(action: impl Into<String>, error: GatewayError) -> Self {
+        InteractorError::Gateway {
+            action: action.into(),
+            error,
+        }
+    }
+
     /// True if the transaction was written and/or sent as requested, but not executed
     /// (see [`DispatchError::Interrupted`]).
     pub fn is_interrupted(&self) -> bool {
@@ -44,6 +63,7 @@ impl fmt::Display for InteractorError {
                 "chain ID mismatch: expected {given}, but the gateway reports {gateway}"
             ),
             InteractorError::Query(err) => write!(f, "query failed: {err:#}"),
+            InteractorError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
             InteractorError::Setup(err) => write!(f, "{err:#}"),
         }
     }
@@ -55,6 +75,7 @@ impl std::error::Error for InteractorError {
             InteractorError::Dispatch(err) => Some(err),
             InteractorError::Signing(err) => Some(err),
             InteractorError::ChainIdMismatch { .. } => None,
+            InteractorError::Gateway { error, .. } => Some(error),
             InteractorError::Query(err) | InteractorError::Setup(err) => Some(err.as_ref()),
         }
     }

@@ -1,7 +1,8 @@
 use crate::data::api::{ApiTransaction, ApiTransactionListItem};
 
 use super::{
-    API_TRANSACTIONS_ENDPOINT, ApiSortOrder, GatewayRequest, GatewayRequestType, encode_query_value,
+    API_TRANSACTIONS_ENDPOINT, ApiSortOrder, GatewayError, GatewayRequest, GatewayRequestType,
+    encode_query_value,
 };
 
 /// Retrieves a transaction from the MultiversX API, with status, timestamp and data.
@@ -31,7 +32,7 @@ impl GatewayRequest for ApiGetTxRequest<'_> {
         )
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }
@@ -147,7 +148,7 @@ impl GatewayRequest for ApiListTransactionsRequest {
         endpoint
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }

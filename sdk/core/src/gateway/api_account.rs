@@ -1,7 +1,7 @@
 use crate::data::api::{ApiAccount, ApiUpgrade};
 use multiversx_chain_core::std::Bech32Address;
 
-use super::{API_ACCOUNTS_ENDPOINT, GatewayRequest, GatewayRequestType};
+use super::{API_ACCOUNTS_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType};
 
 /// Retrieves an account from the MultiversX API: code hash, owner, deploy transaction,
 /// and, optionally, the contract code.
@@ -45,7 +45,7 @@ impl GatewayRequest for ApiGetAccountRequest<'_> {
         )
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }
@@ -77,7 +77,7 @@ impl GatewayRequest for ApiGetUpgradesRequest<'_> {
         )
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }

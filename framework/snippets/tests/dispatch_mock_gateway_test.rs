@@ -7,7 +7,7 @@ use multiversx_sc_snippets::{
     TxSendSettings,
     sdk::{
         data::transaction::Transaction,
-        gateway::{GatewayAsyncService, GatewayRequest},
+        gateway::{GatewayAsyncService, GatewayError, GatewayRequest},
         wallet::Wallet,
     },
     test_wallets,
@@ -32,6 +32,7 @@ struct MockGateway {
     polling: Cell<Polling>,
     fail_broadcast: Cell<bool>,
     fail_account: Cell<bool>,
+    owner_address: RefCell<String>,
     sent_nonces: RefCell<Vec<u64>>,
 }
 
@@ -44,11 +45,12 @@ impl GatewayAsyncService for MockGateway {
             polling: Cell::new(Polling::Outage),
             fail_broadcast: Cell::new(false),
             fail_account: Cell::new(false),
+            owner_address: RefCell::new(String::new()),
             sent_nonces: RefCell::new(Vec::new()),
         }
     }
 
-    async fn request<G>(&self, request: G) -> anyhow::Result<G::Result>
+    async fn request<G>(&self, request: G) -> Result<G::Result, GatewayError>
     where
         G: GatewayRequest,
     {
@@ -67,25 +69,35 @@ impl GatewayAsyncService for MockGateway {
                 }}
             }),
             "transaction/send" => {
-                anyhow::ensure!(!self.fail_broadcast.get(), "broadcast refused");
-                let tx = serde_json::to_value(request.get_payload())?;
+                if self.fail_broadcast.get() {
+                    return Err(GatewayError::rejected("bad_request", "broadcast refused"));
+                }
+                let tx = serde_json::to_value(request.get_payload()).unwrap();
                 self.sent_nonces
                     .borrow_mut()
                     .push(tx["nonce"].as_u64().unwrap());
                 serde_json::json!({ "error": "", "code": "successful", "data": { "txHash": TX_HASH } })
             }
             endpoint if endpoint.starts_with("address/") && self.fail_account.get() => {
-                anyhow::bail!("account unavailable")
+                return Err(GatewayError::rejected(
+                    "internal_issue",
+                    "account unavailable",
+                ));
             }
             endpoint if endpoint.starts_with("address/") => serde_json::json!({
                 "error": "", "code": "successful",
                 "data": { "account": {
                     "address": endpoint.trim_start_matches("address/"), "nonce": self.account_nonce.get(),
-                    "balance": "0", "username": "", "code": ""
+                    "balance": "0", "username": "", "code": "",
+                    "ownerAddress": *self.owner_address.borrow()
                 }}
             }),
             endpoint if endpoint.ends_with("/process-status") => match self.polling.get() {
-                Polling::Outage => anyhow::bail!("gateway unavailable: {endpoint}"),
+                Polling::Outage => {
+                    return Err(GatewayError::transport(format!(
+                        "gateway unavailable: {endpoint}"
+                    )));
+                }
                 Polling::SuccessWithoutHash | Polling::SuccessWithInvalidLog => serde_json::json!({
                     "error": "", "code": "successful",
                     "data": { "status": "success", "reason": "" }
@@ -116,9 +128,11 @@ impl GatewayAsyncService for MockGateway {
                     }}
                 })
             }
-            endpoint => anyhow::bail!("unexpected request: {endpoint}"),
+            endpoint => panic!("unexpected request: {endpoint}"),
         };
-        request.process_json(serde_json::from_value(json)?)
+        let decoded = serde_json::from_value(json)
+            .map_err(|err| GatewayError::invalid_json(None, err, "mock response"))?;
+        request.process_json(decoded)
     }
 
     async fn sleep(&self, _millis: u64) {}
@@ -255,13 +269,95 @@ async fn nonce_retrieval_failure_is_a_gateway_error() {
     interactor.proxy().fail_account.set(true);
 
     let err = dispatch_transfer(&mut interactor).await.unwrap_err();
+    match &err {
+        InteractorError::Dispatch(DispatchError::Gateway { action, error }) => {
+            assert!(action.starts_with("retrieve the nonce of erd1"), "{action}");
+            assert!(
+                matches!(error, GatewayError::Rejected { code, .. } if code == "internal_issue"),
+                "{error}"
+            );
+        }
+        other => panic!("expected a gateway error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn account_retrieval_failure_is_a_gateway_error() {
+    let interactor = mock_interactor().await;
+    interactor.proxy().fail_account.set(true);
+    let alice = alice_wallet().to_address();
+
+    let err = interactor.try_get_account(&alice).await.unwrap_err();
     assert!(
-        matches!(err, InteractorError::Dispatch(DispatchError::Gateway(_))),
+        matches!(
+            err,
+            InteractorError::Gateway {
+                error: GatewayError::Rejected { .. },
+                ..
+            }
+        ),
         "{err}"
     );
-    assert!(
-        err.to_string().contains("failed to retrieve the nonce"),
-        "{err}"
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "failed to retrieve the account of {}: the gateway returned an error (internal_issue): account unavailable",
+            alice.to_bech32_default()
+        )
+    );
+}
+
+#[tokio::test]
+#[should_panic(expected = "failed to retrieve the account of")]
+async fn get_account_panics_on_failure() {
+    let interactor = mock_interactor().await;
+    interactor.proxy().fail_account.set(true);
+    interactor.get_account(&alice_wallet().to_address()).await;
+}
+
+#[tokio::test]
+async fn registered_owner() {
+    let mut interactor = mock_interactor().await;
+    let contract = test_wallets::bob().to_address();
+    let alice = alice_wallet().to_address().to_bech32_default();
+
+    // no owner
+    assert_eq!(
+        interactor
+            .try_get_registered_owner(&contract)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // owner not registered
+    *interactor.proxy().owner_address.borrow_mut() = alice.to_string();
+    assert_eq!(
+        interactor
+            .try_get_registered_owner(&contract)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // owner registered
+    interactor.register_wallet(alice_wallet()).await;
+    assert_eq!(
+        interactor
+            .try_get_registered_owner(&contract)
+            .await
+            .unwrap(),
+        Some(alice)
+    );
+
+    // the gateway returns an invalid owner: it cannot be a registered wallet
+    *interactor.proxy().owner_address.borrow_mut() = "not-an-address".to_owned();
+    assert_eq!(
+        interactor
+            .try_get_registered_owner(&contract)
+            .await
+            .unwrap(),
+        None
     );
 }
 
@@ -308,9 +404,9 @@ async fn unsent_txs_reserve_no_nonce() {
     interactor.dispatch_settings = not_waiting();
     interactor.proxy().fail_broadcast.set(true);
     let err = dispatch_transfer(&mut interactor).await.unwrap_err();
-    assert!(
-        matches!(err, InteractorError::Dispatch(DispatchError::Gateway(_))),
-        "{err}"
+    assert_eq!(
+        err.to_string(),
+        "failed to broadcast the transaction: the gateway returned an error (bad_request): broadcast refused"
     );
 
     interactor.proxy().fail_broadcast.set(false);

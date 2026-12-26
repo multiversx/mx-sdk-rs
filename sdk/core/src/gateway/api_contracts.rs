@@ -1,6 +1,8 @@
 use crate::data::api::ApiAccountListItem;
 
-use super::{API_ACCOUNTS_ENDPOINT, GatewayRequest, GatewayRequestType, encode_query_value};
+use super::{
+    API_ACCOUNTS_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType, encode_query_value,
+};
 
 /// Sort order for API listings, by timestamp.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,7 +36,7 @@ impl GatewayRequest for ApiCountContractsRequest {
         format!("{API_ACCOUNTS_ENDPOINT}/count?isSmartContract=true")
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }
@@ -84,7 +86,7 @@ impl GatewayRequest for ApiListContractsRequest {
         endpoint
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         Ok(decoded)
     }
 }

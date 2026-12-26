@@ -1,8 +1,7 @@
 use crate::{
     data::transaction::{ApiLogs, ApiTransactionResult, Events, LogData},
-    gateway::{GetTxInfo, GetTxProcessStatus},
+    gateway::{GatewayError, GetTxInfo, GetTxProcessStatus},
 };
-use anyhow::{Context, Result};
 use log::info;
 use multiversx_chain_core::{
     std::{Bech32Address, base64_encode},
@@ -16,11 +15,15 @@ const MAX_RETRIES: usize = 8;
 const MAX_BACKOFF_DELAY: u64 = 6000;
 const LOG_IDENTIFIER_SIGNAL_ERROR: &str = "signalError";
 
-/// Retrieves a transaction from the network.
+/// Retrieves a transaction from the network, once it is final.
+///
+/// Status polling failures are retried; when retries run out, returns a made-up failed
+/// transaction with [`ReturnCode::NetworkTimeout`]. Fails if the final transaction
+/// cannot be retrieved.
 pub async fn retrieve_tx_on_network<GatewayProxy: GatewayAsyncService>(
     proxy: &GatewayProxy,
     tx_hash: String,
-) -> Result<(ApiTransactionResult, ReturnCode)> {
+) -> Result<(ApiTransactionResult, ReturnCode), GatewayError> {
     let mut retries = 0;
     let mut backoff_delay = INITIAL_BACKOFF_DELAY;
     let start_time = proxy.now();
@@ -34,8 +37,7 @@ pub async fn retrieve_tx_on_network<GatewayProxy: GatewayAsyncService>(
                         // retrieve transaction info with results
                         let transaction_info_with_results = proxy
                             .request(GetTxInfo::new(&tx_hash).with_results())
-                            .await
-                            .with_context(|| format!("failed to retrieve transaction {tx_hash}"))?;
+                            .await?;
 
                         log::info!("Transaction retrieved successfully, with status {status}",);
                         return Ok((transaction_info_with_results, ReturnCode::Success));
@@ -45,10 +47,7 @@ pub async fn retrieve_tx_on_network<GatewayProxy: GatewayAsyncService>(
 
                         let mut failed_transaction: ApiTransactionResult = proxy
                             .request(GetTxInfo::new(&tx_hash).with_results())
-                            .await
-                            .with_context(|| {
-                                format!("failed to retrieve failed transaction {tx_hash}")
-                            })?;
+                            .await?;
 
                         replace_with_error_message(&mut failed_transaction, &reason);
 

@@ -20,7 +20,7 @@ use std::{
 };
 
 use crate::{
-    Sender, TxDispatchSettings,
+    InteractorError, Sender, TxDispatchSettings,
     account_tool::retrieve_account_as_scenario_set_state,
     config::{InteractorConfig, load_toml_config},
 };
@@ -300,10 +300,10 @@ where
     }
 
     /// Validates that `chain_id` matches the chain ID reported by the gateway.
-    pub fn validate_chain_id(&self, chain_id: &str) -> Result<(), crate::InteractorError> {
+    pub fn validate_chain_id(&self, chain_id: &str) -> Result<(), InteractorError> {
         let gateway_chain_id = &self.network_config().chain_id;
         if chain_id != gateway_chain_id {
-            return Err(crate::InteractorError::ChainIdMismatch {
+            return Err(InteractorError::ChainIdMismatch {
                 given: chain_id.to_owned(),
                 gateway: gateway_chain_id.clone(),
             });
@@ -330,14 +330,24 @@ where
 
     /// Registers a wallet as a transaction sender and funds it in simulator mode.
     ///
-    /// Returns the wallet address.
-    pub async fn register_wallet(&mut self, wallet: Wallet) -> Address {
+    /// Returns the wallet address. Fails if funding it on the chain simulator fails;
+    /// the wallet is not registered then.
+    pub async fn try_register_wallet(
+        &mut self,
+        wallet: Wallet,
+    ) -> Result<Address, InteractorError> {
         let address = wallet.to_address();
+        let bech32 = address.to_bech32(self.get_hrp());
 
-        self.send_user_funds(&address.to_bech32(self.get_hrp()))
+        self.send_user_funds(&bech32)
             .await
-            .unwrap();
-        self.generate_blocks(10).await.unwrap();
+            .map_err(|err| InteractorError::gateway(format!("fund wallet {bech32}"), err))?;
+        self.generate_blocks(10).await.map_err(|err| {
+            InteractorError::gateway(
+                format!("generate blocks after funding wallet {bech32}"),
+                err,
+            )
+        })?;
         self.sender_map.insert(
             address.clone(),
             Sender {
@@ -347,7 +357,20 @@ where
                 last_sent_nonce: None,
             },
         );
-        address
+        Ok(address)
+    }
+
+    /// Registers a wallet as a transaction sender and funds it in simulator mode.
+    ///
+    /// Returns the wallet address.
+    ///
+    /// # Panics
+    ///
+    /// Panics if funding it fails. See [`Self::try_register_wallet`].
+    pub async fn register_wallet(&mut self, wallet: Wallet) -> Address {
+        self.try_register_wallet(wallet)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Registers a wallet as a transaction sender and funds it in simulator mode.
@@ -400,14 +423,29 @@ where
     }
 
     /// Fetches on-chain account state and appends it to the local set-state file.
-    pub async fn retrieve_account(&mut self, wallet_address: &Bech32Address) {
+    pub async fn try_retrieve_account(
+        &mut self,
+        wallet_address: &Bech32Address,
+    ) -> Result<(), InteractorError> {
         let (set_state_account, set_state_step) =
-            retrieve_account_as_scenario_set_state(self.proxy(), wallet_address).await;
+            retrieve_account_as_scenario_set_state(self.proxy(), wallet_address).await?;
         self.pre_runners.run_set_state_step(&set_state_step);
         self.post_runners.run_set_state_step(&set_state_step);
 
         let path = self.get_state_file_path();
         set_state_account.add_to_state_file(path.as_path());
+        Ok(())
+    }
+
+    /// Fetches on-chain account state and appends it to the local set-state file.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the account cannot be retrieved. See [`Self::try_retrieve_account`].
+    pub async fn retrieve_account(&mut self, wallet_address: &Bech32Address) {
+        self.try_retrieve_account(wallet_address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Returns the absolute path to the persisted set-state file.

@@ -1,7 +1,6 @@
 use crate::data::network_config::{NetworkConfig, NetworkConfigResponse};
-use anyhow::anyhow;
 
-use super::{GatewayRequest, GatewayRequestType, NETWORK_CONFIG_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, NETWORK_CONFIG_ENDPOINT};
 
 /// Retrieves the network configuration from the proxy.
 pub struct NetworkConfigRequest;
@@ -19,9 +18,9 @@ impl GatewayRequest for NetworkConfigRequest {
         NETWORK_CONFIG_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.config),
         }
     }

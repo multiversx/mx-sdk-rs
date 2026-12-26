@@ -1,7 +1,9 @@
 use crate::data::network_status::{NetworkStatus, NetworkStatusResponse};
-use anyhow::anyhow;
 
-use super::{GET_NETWORK_STATUS_ENDPOINT, GatewayRequest, GatewayRequestType, METACHAIN_SHARD_ID};
+use super::{
+    GET_NETWORK_STATUS_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType,
+    METACHAIN_SHARD_ID,
+};
 
 /// Retrieves the network status from the proxy.
 pub struct NetworkStatusRequest {
@@ -35,9 +37,9 @@ impl GatewayRequest for NetworkStatusRequest {
         format!("{GET_NETWORK_STATUS_ENDPOINT}/{}", self.shard)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.status),
         }
     }

@@ -2,7 +2,7 @@ use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transactio
 use multiversx_sdk::{
     chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
-    gateway::{GatewayAsyncService, SimulateTxRequest},
+    gateway::{GatewayAsyncService, GatewayError, SendTxRequest, SimulateTxRequest},
     retrieve_tx_on_network,
 };
 use serde::Serialize;
@@ -40,11 +40,8 @@ where
         &self,
         transaction: &Transaction,
         kind: TxKind,
-    ) -> anyhow::Result<String> {
-        let result = self
-            .proxy()
-            .request(multiversx_sdk::gateway::SendTxRequest(transaction))
-            .await;
+    ) -> Result<String, GatewayError> {
+        let result = self.proxy().request(SendTxRequest(transaction)).await;
         match result {
             Ok(tx_hash) => {
                 log::info!("{kind} tx hash: {tx_hash}");
@@ -52,10 +49,9 @@ where
                 Ok(tx_hash)
             }
             Err(err) => {
-                let error = anyhow::anyhow!("{kind} error: {err}");
-                eprintln!("{error}");
-                log::error!("{error}");
-                Err(error)
+                eprintln!("{kind} error: {err}");
+                log::error!("{kind} error: {err}");
+                Err(err)
             }
         }
     }
@@ -85,7 +81,7 @@ where
             .proxy()
             .request(SimulateTxRequest(transaction))
             .await
-            .map_err(DispatchError::Gateway)?;
+            .map_err(|err| DispatchError::gateway(format!("simulate the {kind}"), err))?;
         eprintln!("Gas simulation for the {kind}: {gas_result}.");
         log::info!("Gas simulation for the {kind}: {gas_result}.");
         Ok(gas_result)
@@ -161,7 +157,7 @@ where
         let tx_hash = self
             .broadcast_transaction(transaction, kind)
             .await
-            .map_err(DispatchError::Gateway)?;
+            .map_err(|err| DispatchError::gateway(format!("broadcast the {kind}"), err))?;
         output.emitted_transaction_hash = tx_hash.clone();
         self.record_sent_nonce(transaction);
 
@@ -230,11 +226,21 @@ where
     ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
         self.generate_blocks_until_tx_processed(&tx_hash)
             .await
-            .map_err(DispatchError::Gateway)?;
+            .map_err(|err| {
+                DispatchError::gateway(
+                    format!("generate blocks until transaction {tx_hash} is processed"),
+                    err,
+                )
+            })?;
         let (mut tx_on_network, return_code) =
             retrieve_tx_on_network(self.proxy(), tx_hash.clone())
                 .await
-                .map_err(DispatchError::Gateway)?;
+                .map_err(|err| {
+                    DispatchError::gateway(
+                        format!("retrieve the result of transaction {tx_hash}"),
+                        err,
+                    )
+                })?;
         if return_code == ReturnCode::NetworkTimeout {
             return Err(DispatchError::ResultTimeout { tx_hash });
         }

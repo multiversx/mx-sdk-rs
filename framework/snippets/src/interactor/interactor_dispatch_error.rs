@@ -1,7 +1,7 @@
 use std::fmt;
 
 use multiversx_sc_scenario::scenario_model::{TxExpectMismatch, TxResponseStatus};
-use multiversx_sdk::chain_core::types::GasResult;
+use multiversx_sdk::{chain_core::types::GasResult, gateway::GatewayError};
 
 use super::TxOutputTarget;
 use crate::network_response::InvalidResponse;
@@ -42,14 +42,26 @@ pub enum DispatchError {
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
 
-    /// Broadcasting, fetching the transaction, generating blocks, or any other gateway failure.
-    Gateway(anyhow::Error),
+    /// A gateway request failed: retrieving the nonce, simulating, broadcasting,
+    /// generating blocks, or fetching the result.
+    Gateway {
+        /// What was being done, e.g. "broadcast the transaction"; displayed after "failed to".
+        action: String,
+        error: GatewayError,
+    },
 
     /// Writing the transaction output.
     Io(std::io::Error),
 }
 
 impl DispatchError {
+    pub fn gateway(action: impl Into<String>, error: GatewayError) -> Self {
+        DispatchError::Gateway {
+            action: action.into(),
+            error,
+        }
+    }
+
     /// True if the transaction was written and/or sent as requested, but not executed.
     pub fn is_interrupted(&self) -> bool {
         matches!(self, DispatchError::Interrupted(_))
@@ -76,7 +88,7 @@ impl fmt::Display for DispatchError {
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),
                 GasResult::Failed(message) => write!(f, "gas simulation failed: {message}"),
             },
-            DispatchError::Gateway(err) => write!(f, "gateway error: {err:#}"),
+            DispatchError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
             DispatchError::Io(err) => write!(f, "failed to write transaction output: {err}"),
         }
     }
@@ -85,7 +97,7 @@ impl fmt::Display for DispatchError {
 impl std::error::Error for DispatchError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            DispatchError::Gateway(err) => Some(err.as_ref()),
+            DispatchError::Gateway { error, .. } => Some(error),
             DispatchError::Io(err) => Some(err),
             DispatchError::InvalidResponse { error, .. } => Some(error),
             _ => None,

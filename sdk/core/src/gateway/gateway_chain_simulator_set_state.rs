@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -9,7 +8,7 @@ use std::{
 
 use crate::data::account::Account;
 
-use super::{GatewayRequest, GatewayRequestType, SET_STATE_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, SET_STATE_ENDPOINT};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetStateResponse {
@@ -138,10 +137,10 @@ impl GatewayRequest for ChainSimulatorSetStateRequest {
         SET_STATE_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
             "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }
