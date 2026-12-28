@@ -2,7 +2,7 @@ use std::fmt;
 
 use multiversx_sdk::gateway::GatewayError;
 
-use super::{DispatchError, FileError, SigningError, WalletError};
+use super::{DispatchError, FileError, InvalidResponse, SigningError, WalletError};
 
 /// Result of an interactor operation that can fail.
 pub type InteractorResult<T> = Result<T, InteractorError>;
@@ -34,6 +34,10 @@ pub enum InteractorError {
         action: String,
         error: GatewayError,
     },
+
+    /// The gateway answered, but with a value that could not be decoded,
+    /// outside of a transaction result (see [`DispatchError::InvalidResponse`] for those).
+    InvalidResponse(InvalidResponse),
 
     /// Reading or writing a file: the config file, `state.toml`, the set-state file.
     File(FileError),
@@ -72,6 +76,9 @@ impl fmt::Display for InteractorError {
             ),
             InteractorError::Query(err) => write!(f, "query failed: {err:#}"),
             InteractorError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
+            InteractorError::InvalidResponse(err) => {
+                write!(f, "unexpected gateway response: {err}")
+            }
             InteractorError::File(err) => err.fmt(f),
             InteractorError::Wallet(err) => err.fmt(f),
             InteractorError::Setup(err) => write!(f, "{err:#}"),
@@ -93,6 +100,7 @@ impl std::error::Error for InteractorError {
             InteractorError::Signing(err) => Some(err),
             InteractorError::ChainIdMismatch { .. } => None,
             InteractorError::Gateway { error, .. } => Some(error),
+            InteractorError::InvalidResponse(err) => Some(err),
             InteractorError::File(err) => Some(err),
             InteractorError::Wallet(err) => Some(err),
             InteractorError::Query(err) | InteractorError::Setup(err) => Some(err.as_ref()),
@@ -121,5 +129,11 @@ impl From<FileError> for InteractorError {
 impl From<WalletError> for InteractorError {
     fn from(err: WalletError) -> Self {
         InteractorError::Wallet(err)
+    }
+}
+
+impl From<InvalidResponse> for InteractorError {
+    fn from(err: InvalidResponse) -> Self {
+        InteractorError::InvalidResponse(err)
     }
 }

@@ -44,7 +44,10 @@ async fn inject_validator_reward_cs_test() {
     let nonce_before = interactor.get_account(address.as_address()).await.nonce;
     assert!(nonce_before > 0, "the account should have spent a nonce");
 
-    let rewards_before = interactor.get_cumulated_validator_rewards(&address).await;
+    let rewards_before = interactor
+        .get_cumulated_validator_rewards(&address)
+        .await
+        .unwrap();
     let balance_before = balance_of(&interactor, &address).await;
 
     let reward = RustBigUint::from(ONE_EGLD);
@@ -55,7 +58,10 @@ async fn inject_validator_reward_cs_test() {
 
     // The counter the contracts read, and the balance, both move by the reward.
     assert_eq!(
-        interactor.get_cumulated_validator_rewards(&address).await,
+        interactor
+            .get_cumulated_validator_rewards(&address)
+            .await
+            .unwrap(),
         &rewards_before + &reward
     );
     assert_eq!(
@@ -76,7 +82,10 @@ async fn inject_validator_reward_cs_test() {
         .expect("injecting a second validator reward failed");
 
     assert_eq!(
-        interactor.get_cumulated_validator_rewards(&address).await,
+        interactor
+            .get_cumulated_validator_rewards(&address)
+            .await
+            .unwrap(),
         rewards_before + reward * 2u32
     );
 }

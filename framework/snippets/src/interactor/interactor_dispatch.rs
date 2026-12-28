@@ -2,7 +2,10 @@ use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transactio
 use multiversx_sdk::{
     chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
-    gateway::{GatewayAsyncService, GatewayError, SendTxRequest, SimulateTxRequest},
+    gateway::{
+        ChainSimulatorGenerateBlocksRequest, GatewayAsyncService, GatewayError, SendTxRequest,
+        SimulateTxRequest,
+    },
     retrieve_tx_on_network,
 };
 use serde::Serialize;
@@ -224,14 +227,19 @@ where
         &self,
         tx_hash: String,
     ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
-        self.generate_blocks_until_tx_processed(&tx_hash)
-            .await
-            .map_err(|err| {
-                DispatchError::gateway(
-                    format!("generate blocks until transaction {tx_hash} is processed"),
-                    err,
-                )
-            })?;
+        if self.use_chain_simulator {
+            self.proxy()
+                .request(ChainSimulatorGenerateBlocksRequest::until_tx_processed(
+                    &tx_hash,
+                ))
+                .await
+                .map_err(|err| {
+                    DispatchError::gateway(
+                        format!("generate blocks until transaction {tx_hash} is processed"),
+                        err,
+                    )
+                })?;
+        }
         let (mut tx_on_network, return_code) =
             retrieve_tx_on_network(self.proxy(), tx_hash.clone())
                 .await

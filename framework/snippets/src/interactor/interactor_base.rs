@@ -355,15 +355,8 @@ where
         let address = wallet.to_address();
         let bech32 = address.to_bech32(self.get_hrp());
 
-        self.send_user_funds(&bech32)
-            .await
-            .map_err(|err| InteractorError::gateway(format!("fund wallet {bech32}"), err))?;
-        self.generate_blocks(10).await.map_err(|err| {
-            InteractorError::gateway(
-                format!("generate blocks after funding wallet {bech32}"),
-                err,
-            )
-        })?;
+        self.send_user_funds(&bech32).await?;
+        self.generate_blocks(10).await?;
         self.sender_map.insert(
             address.clone(),
             Sender {

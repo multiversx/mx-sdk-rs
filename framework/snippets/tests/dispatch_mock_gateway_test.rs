@@ -37,6 +37,12 @@ struct MockGateway {
     fail_account: Cell<bool>,
     owner_address: RefCell<String>,
     sent_nonces: RefCell<Vec<u64>>,
+    balance: RefCell<String>,
+    /// Account storage, as hex key-value pairs.
+    storage: RefCell<serde_json::Value>,
+    fail_simulator: Cell<bool>,
+    /// Payloads of the set-state requests received.
+    set_states: RefCell<Vec<serde_json::Value>>,
 }
 
 impl GatewayAsyncService for MockGateway {
@@ -51,6 +57,10 @@ impl GatewayAsyncService for MockGateway {
             fail_account: Cell::new(false),
             owner_address: RefCell::new(String::new()),
             sent_nonces: RefCell::new(Vec::new()),
+            balance: RefCell::new("0".to_owned()),
+            storage: RefCell::new(serde_json::json!({})),
+            fail_simulator: Cell::new(false),
+            set_states: RefCell::new(Vec::new()),
         }
     }
 
@@ -91,11 +101,27 @@ impl GatewayAsyncService for MockGateway {
                     "account unavailable",
                 ));
             }
+            endpoint if endpoint.starts_with("address/") && endpoint.ends_with("/keys") => {
+                serde_json::json!({
+                    "error": "", "code": "successful",
+                    "data": { "pairs": *self.storage.borrow() }
+                })
+            }
+            endpoint if endpoint.starts_with("simulator/") => {
+                if self.fail_simulator.get() {
+                    return Err(GatewayError::rejected("internal_issue", "simulator down"));
+                }
+                if endpoint == "simulator/set-state" {
+                    let payload = serde_json::to_value(request.get_payload()).unwrap();
+                    self.set_states.borrow_mut().push(payload);
+                }
+                serde_json::json!({ "error": "", "code": "successful", "data": {} })
+            }
             endpoint if endpoint.starts_with("address/") => serde_json::json!({
                 "error": "", "code": "successful",
                 "data": { "account": {
                     "address": endpoint.trim_start_matches("address/"), "nonce": self.account_nonce.get(),
-                    "balance": "0", "username": "", "code": "",
+                    "balance": *self.balance.borrow(), "username": "", "code": "",
                     "ownerAddress": *self.owner_address.borrow()
                 }}
             }),
@@ -475,4 +501,116 @@ async fn batch_continues_after_last_sent() {
         vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1, ACCOUNT_NONCE + 2]
     );
     assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
+}
+
+async fn mock_simulator() -> InteractorBase<MockGateway> {
+    mock_interactor().await.use_chain_simulator(true)
+}
+
+fn alice_bech32() -> multiversx_sc_snippets::imports::Bech32Address {
+    test_wallets::alice().to_address().to_bech32_default()
+}
+
+#[tokio::test]
+async fn simulator_failure_is_a_gateway_error() {
+    let interactor = mock_simulator().await;
+    interactor.proxy().fail_simulator.set(true);
+
+    let err = interactor.generate_blocks(3).await.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "failed to generate 3 blocks: the gateway returned an error (internal_issue): simulator down"
+    );
+
+    let err = interactor.set_state(Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(&err, InteractorError::Gateway { action, .. } if action == "set the state of 0 account(s)"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn simulator_helpers_skip_without_simulator() {
+    let interactor = mock_interactor().await;
+    interactor.proxy().fail_simulator.set(true);
+    assert_eq!(interactor.generate_blocks(3).await.unwrap(), "no-simulator");
+}
+
+const REWARD_KEY_HEX: &str = "454c524f4e44726577617264"; // hex("ELRONDreward")
+
+#[tokio::test]
+async fn cumulated_validator_rewards() {
+    let interactor = mock_simulator().await;
+    let alice = alice_bech32();
+
+    assert_eq!(
+        interactor
+            .get_cumulated_validator_rewards(&alice)
+            .await
+            .unwrap(),
+        0u32.into()
+    );
+
+    *interactor.proxy().storage.borrow_mut() = serde_json::json!({ REWARD_KEY_HEX: "0100" });
+    assert_eq!(
+        interactor
+            .get_cumulated_validator_rewards(&alice)
+            .await
+            .unwrap(),
+        256u32.into()
+    );
+
+    *interactor.proxy().storage.borrow_mut() = serde_json::json!({ REWARD_KEY_HEX: "zz" });
+    let err = interactor
+        .get_cumulated_validator_rewards(&alice)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InteractorError::InvalidResponse(_)), "{err}");
+    assert!(
+        err.to_string()
+            .starts_with("unexpected gateway response: invalid validator reward value \"zz\""),
+        "{err}"
+    );
+
+    interactor.proxy().fail_account.set(true);
+    let err = interactor
+        .get_cumulated_validator_rewards(&alice)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InteractorError::Gateway { .. }), "{err}");
+}
+
+#[tokio::test]
+async fn inject_validator_reward() {
+    let mut interactor = mock_simulator().await;
+    let alice = alice_bech32();
+    *interactor.proxy().balance.borrow_mut() = "1000".to_owned();
+    *interactor.proxy().storage.borrow_mut() = serde_json::json!({ REWARD_KEY_HEX: "0a" });
+
+    interactor
+        .inject_validator_reward(&alice, &5u32.into())
+        .await
+        .unwrap();
+    let set_states = interactor.proxy().set_states.borrow();
+    let account = &set_states[0][0];
+    assert_eq!(account["balance"], "1005");
+    assert_eq!(account["nonce"], ACCOUNT_NONCE);
+    assert_eq!(account["pairs"][REWARD_KEY_HEX], "0f");
+}
+
+#[tokio::test]
+async fn inject_validator_reward_rejects_an_invalid_balance() {
+    let mut interactor = mock_simulator().await;
+    *interactor.proxy().balance.borrow_mut() = "lots".to_owned();
+
+    let err = interactor
+        .inject_validator_reward(&alice_bech32(), &5u32.into())
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .starts_with("unexpected gateway response: invalid account balance \"lots\""),
+        "{err}"
+    );
+    assert!(interactor.proxy().set_states.borrow().is_empty());
 }
