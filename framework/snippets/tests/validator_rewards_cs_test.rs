@@ -9,6 +9,7 @@ async fn cs_interactor() -> HttpInteractor {
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&ConnectionConfig::chain_simulator())
         .await
+        .unwrap()
 }
 
 async fn balance_of(interactor: &HttpInteractor, address: &Bech32Address) -> RustBigUint {

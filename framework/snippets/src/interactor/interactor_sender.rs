@@ -10,7 +10,7 @@ use multiversx_sdk::gateway::{
     GetAccountStorageRequest,
 };
 
-use crate::{DispatchError, InteractorBase, InteractorError, SigningError};
+use crate::{DispatchError, InteractorBase, InteractorError, InteractorResult, SigningError};
 
 fn account_request_error(
     err: GatewayError,
@@ -55,7 +55,7 @@ where
     }
 
     /// Fetches an account from the network.
-    pub async fn try_get_account(&self, address: &Address) -> Result<Account, InteractorError> {
+    pub async fn try_get_account(&self, address: &Address) -> InteractorResult<Account> {
         let address = address.to_bech32(self.get_hrp());
         self.proxy()
             .request(GetAccountRequest::new(&address))
@@ -78,7 +78,7 @@ where
     pub async fn try_get_account_storage(
         &self,
         address: &Address,
-    ) -> Result<HashMap<String, String>, InteractorError> {
+    ) -> InteractorResult<HashMap<String, String>> {
         let address = address.to_bech32(self.get_hrp());
         self.proxy()
             .request(GetAccountStorageRequest::new(&address))
@@ -103,7 +103,7 @@ where
     pub async fn try_get_registered_owner(
         &self,
         contract: &Address,
-    ) -> Result<Option<Bech32Address>, InteractorError> {
+    ) -> InteractorResult<Option<Bech32Address>> {
         let account = self.try_get_account(contract).await?;
         let Some(owner_str) = account.owner_address.filter(|s| !s.is_empty()) else {
             return Ok(None);
@@ -138,7 +138,7 @@ where
     pub async fn try_get_account_esdt(
         &self,
         address: &Address,
-    ) -> Result<HashMap<String, EsdtBalance>, InteractorError> {
+    ) -> InteractorResult<HashMap<String, EsdtBalance>> {
         let address = address.to_bech32(self.get_hrp());
         self.proxy()
             .request(GetAccountEsdtTokensRequest::new(&address))

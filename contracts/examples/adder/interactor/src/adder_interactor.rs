@@ -56,10 +56,10 @@ impl State {
     }
 }
 
-pub async fn adder_cli() {
+pub async fn adder_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut adder_interact = AdderInteractor::from_config().await;
+    let mut adder_interact = AdderInteractor::from_config().await?;
 
     let cli = adder_interactor_cli::InteractCli::parse();
     match &cli.command {
@@ -87,6 +87,8 @@ pub async fn adder_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct AdderInteractor {
@@ -96,15 +98,15 @@ pub struct AdderInteractor {
 }
 
 impl AdderInteractor {
-    pub async fn from_config() -> Self {
+    pub async fn from_config() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        AdderInteractor {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(AdderInteractor {
             interactor,
             config,
             state,
-        }
+        })
     }
 
     pub async fn generate_blocks(&self, num_blocks: i32) {

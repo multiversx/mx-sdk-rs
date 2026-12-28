@@ -1,4 +1,4 @@
-use crate::{InteractorBase, InteractorError, TxKind};
+use crate::{InteractorBase, InteractorResult, TxKind};
 use multiversx_sc_scenario::{
     scenario::ScenarioRunner,
     scenario_model::{TransferStep, TxExpect},
@@ -26,7 +26,7 @@ where
     pub async fn transfer_dispatch(
         &mut self,
         transfer_step: &TransferStep,
-    ) -> Result<String, InteractorError> {
+    ) -> InteractorResult<String> {
         let transaction = self.transfer_to_blockchain_signed_tx(transfer_step).await?;
 
         if self.is_sending() {
@@ -48,7 +48,7 @@ where
     pub async fn simulate_gas_transfer(
         &mut self,
         transfer_step: TransferStep,
-    ) -> Result<GasResult, InteractorError> {
+    ) -> InteractorResult<GasResult> {
         let transaction = self
             .transfer_to_blockchain_signed_tx(&transfer_step)
             .await?;
@@ -59,7 +59,7 @@ where
     async fn transfer_to_blockchain_signed_tx(
         &mut self,
         transfer_step: &TransferStep,
-    ) -> Result<Transaction, InteractorError> {
+    ) -> InteractorResult<Transaction> {
         let mut transaction = self.tx_call_to_blockchain_tx(&transfer_step.tx.to_tx_call());
         self.set_tx_nonce(&mut transaction).await?;
         self.sign_tx(&mut transaction)?;

@@ -1,5 +1,5 @@
 use multiversx_sc::chain_core::std::new_address::compute_new_address_bech32;
-use multiversx_sc_snippets::imports::{InteractorError, InteractorIntoSdkTransaction};
+use multiversx_sc_snippets::imports::{InteractorIntoSdkTransaction, InteractorResult};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
@@ -7,7 +7,7 @@ use super::tx_cli_common::{
 };
 use crate::cli::cli_args_tx::DeployArgs;
 
-pub async fn tx_deploy(args: &DeployArgs) -> Result<(), InteractorError> {
+pub async fn tx_deploy(args: &DeployArgs) -> InteractorResult<()> {
     let sender_wallet = load_wallet(&args.sender)?;
 
     // Create the interactor – this fetches the network config in the process.

@@ -2,7 +2,9 @@ use std::fs;
 
 use anyhow::{Context, Result};
 use multiversx_chain_core::std::base64_encode;
-use multiversx_sc_snippets::imports::{InteractorError, InteractorIntoSdkTransaction};
+use multiversx_sc_snippets::imports::{
+    InteractorError, InteractorIntoSdkTransaction, InteractorResult,
+};
 
 use crate::cli::cli_args_tx::NewArgs;
 use crate::cmd::tx_cli::tx_cli_common::{
@@ -11,7 +13,7 @@ use crate::cmd::tx_cli::tx_cli_common::{
 
 use super::parse_payments::parse_all_payment_args;
 
-pub async fn tx_new(args: &NewArgs) -> Result<(), InteractorError> {
+pub async fn tx_new(args: &NewArgs) -> InteractorResult<()> {
     let sender_wallet = load_wallet(&args.sender)?;
     let receiver = parse_bech32_address(&args.receiver)?;
 

@@ -10,7 +10,7 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, InteractorError, InvalidTx, ResultHandlerError, TxInterrupted,
+    DispatchError, ExplorerUrl, InteractorResult, InvalidTx, ResultHandlerError, TxInterrupted,
     TxKind, TxOutputFile, TxOutputTarget, TxReport,
 };
 
@@ -60,7 +60,7 @@ where
     pub async fn sign_and_dispatch(
         &mut self,
         mut transaction: Transaction,
-    ) -> Result<TxResponse, InteractorError> {
+    ) -> InteractorResult<TxResponse> {
         self.sign_tx(&mut transaction)?;
         let tx_response = self
             .dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
@@ -94,7 +94,7 @@ where
         transaction: &mut Transaction,
         gas_limit: &mut U64Value,
         kind: TxKind,
-    ) -> Result<(), InteractorError> {
+    ) -> InteractorResult<()> {
         if !SimulateGas::is_mandos_simulate_gas_marker(gas_limit) {
             return Ok(());
         }

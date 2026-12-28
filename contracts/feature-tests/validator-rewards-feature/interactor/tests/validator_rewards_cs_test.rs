@@ -13,7 +13,8 @@ async fn cs_interactor() -> ValidatorRewardsInteract {
     let interactor = Interactor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     ValidatorRewardsInteract {
         interactor,
         config,

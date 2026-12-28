@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use multiversx_sc_snippets::{
-    ConnectionConfig, FileError, HttpInteractor, InteractorError, try_load_toml_config,
+    ConnectionConfig, FileError, HttpInteractor, InteractorError, load_toml_config,
 };
 
 /// A fresh, empty directory under the system temp dir.
@@ -31,7 +31,7 @@ fn config_file_missing() {
     let dir = temp_dir("config-missing");
     let path = dir.join("config.toml");
 
-    let err = try_load_toml_config::<ConnectionConfig>(&path).unwrap_err();
+    let err = load_toml_config::<ConnectionConfig>(&path).unwrap_err();
     assert!(matches!(&err, FileError::Read { .. }), "{err}");
     assert_eq!(err.path(), &path);
     assert!(err.to_string().starts_with("cannot read "), "{err}");
@@ -47,7 +47,7 @@ fn config_file_invalid() {
     )
     .unwrap();
 
-    let err = try_load_toml_config::<ConnectionConfig>(&path).unwrap_err();
+    let err = load_toml_config::<ConnectionConfig>(&path).unwrap_err();
     assert!(matches!(&err, FileError::Parse { .. }), "{err}");
     assert!(err.to_string().contains("moon"), "{err}");
 }
@@ -62,7 +62,7 @@ fn config_file_valid() {
     )
     .unwrap();
 
-    let config = try_load_toml_config::<ConnectionConfig>(&path).unwrap();
+    let config = load_toml_config::<ConnectionConfig>(&path).unwrap();
     assert_eq!(config.gateway_uri, "http://localhost");
 }
 
@@ -72,7 +72,7 @@ async fn config_load_stops_at_the_file() {
     let mut interactor = interactor_in(&dir);
 
     let err = interactor
-        .try_load_config_toml::<ConnectionConfig>()
+        .load_config_toml::<ConnectionConfig>()
         .await
         .unwrap_err();
     assert!(
@@ -87,20 +87,20 @@ fn state_file() {
     let interactor = interactor_in(&dir);
 
     // missing: default
-    let mut state = interactor.try_load_state::<State>().unwrap();
+    let mut state = interactor.load_state::<State>().unwrap();
     assert_eq!(*state, State::default());
     state.disable();
 
     // invalid
     std::fs::write(dir.join("state.toml"), "counter = 'not a number'").unwrap();
-    let Err(err) = interactor.try_load_state::<State>() else {
+    let Err(err) = interactor.load_state::<State>() else {
         panic!("expected a parse error");
     };
     assert!(matches!(&err, FileError::Parse { .. }), "{err}");
 
     // valid
     std::fs::write(dir.join("state.toml"), "counter = 3").unwrap();
-    let mut state = interactor.try_load_state::<State>().unwrap();
+    let mut state = interactor.load_state::<State>().unwrap();
     assert_eq!(state.counter, 3);
     state.disable();
 }
@@ -111,11 +111,10 @@ fn set_state_file() {
     let interactor = interactor_in(&dir);
 
     // missing: empty
-    assert!(interactor.try_get_accounts_from_file().unwrap().is_empty());
+    assert!(interactor.get_accounts_from_file().unwrap().is_empty());
 
-    // invalid: an error, but the lenient version still returns an empty list
+    // invalid
     std::fs::write(interactor.get_state_file_path(), "not json").unwrap();
-    let err = interactor.try_get_accounts_from_file().unwrap_err();
+    let err = interactor.get_accounts_from_file().unwrap_err();
     assert!(matches!(&err, FileError::Parse { .. }), "{err}");
-    assert!(interactor.get_accounts_from_file().is_empty());
 }

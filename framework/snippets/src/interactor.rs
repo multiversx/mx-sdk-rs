@@ -22,7 +22,7 @@ pub use interactor_dispatch_settings::{
     TxDispatchSettings, TxOutputTarget, TxReport, TxSendSettings,
 };
 pub use interactor_dns::*;
-pub use interactor_error::InteractorError;
+pub use interactor_error::{InteractorError, InteractorResult};
 pub use interactor_file_error::FileError;
 pub use interactor_sender::*;
 pub use interactor_signing_error::SigningError;

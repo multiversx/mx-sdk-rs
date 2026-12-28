@@ -7,6 +7,7 @@ async fn cs_interactor() -> HttpInteractor {
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&ConnectionConfig::chain_simulator())
         .await
+        .unwrap()
 }
 
 async fn real_chain_reader_interactor() -> HttpInteractor {
@@ -17,6 +18,7 @@ async fn real_chain_reader_interactor() -> HttpInteractor {
             chain_type: ChainType::Real,
         })
         .await
+        .unwrap()
 }
 
 #[tokio::test]

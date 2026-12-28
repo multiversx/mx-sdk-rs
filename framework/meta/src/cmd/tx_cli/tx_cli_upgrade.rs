@@ -1,5 +1,5 @@
 use multiversx_sc_scenario::imports::NotPayable;
-use multiversx_sc_snippets::imports::{InteractorError, InteractorRunAsync, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{InteractorResult, InteractorRunAsync, ReturnsRawResult};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
@@ -8,7 +8,7 @@ use super::tx_cli_common::{
 };
 use crate::cli::cli_args_tx::UpgradeArgs;
 
-pub async fn tx_upgrade(args: &UpgradeArgs) -> Result<(), InteractorError> {
+pub async fn tx_upgrade(args: &UpgradeArgs) -> InteractorResult<()> {
     let wallet = load_wallet(&args.sender)?;
 
     // Create the interactor – this fetches the network config.

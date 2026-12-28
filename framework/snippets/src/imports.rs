@@ -2,8 +2,8 @@ pub use crate::multiversx_sc_scenario::imports::*;
 
 pub use crate::{
     DispatchError, InteractorBase, InteractorError, InteractorIntoSdkTransaction,
-    InteractorPrepareAsync, InteractorRunAsync, InteractorSimulateGasAsync, SimulateGas,
-    StepBuffer, dns_address_for_name,
+    InteractorPrepareAsync, InteractorResult, InteractorRunAsync, InteractorSimulateGasAsync,
+    SimulateGas, StepBuffer, dns_address_for_name,
 };
 
 pub use crate::config::*;

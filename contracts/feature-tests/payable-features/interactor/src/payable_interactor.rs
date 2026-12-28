@@ -40,10 +40,10 @@ impl State {
 
 const CODE_PATH: MxscPath = MxscPath::new("../output/payable-features.mxsc.json");
 
-pub async fn payable_features_cli() {
+pub async fn payable_features_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut payable_interact = PayableInteract::new().await;
+    let mut payable_interact = PayableInteract::new().await?;
 
     let cli = payable_interactor_cli::InteractCli::parse();
     match &cli.command {
@@ -60,6 +60,8 @@ pub async fn payable_features_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct PayableInteract {
@@ -69,15 +71,15 @@ pub struct PayableInteract {
 }
 
 impl PayableInteract {
-    pub async fn new() -> Self {
+    pub async fn new() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        Self {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(Self {
             interactor,
             config,
             state,
-        }
+        })
     }
 
     pub async fn deploy(&mut self) {

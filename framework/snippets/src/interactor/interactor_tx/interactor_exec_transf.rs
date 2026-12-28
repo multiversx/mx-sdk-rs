@@ -7,7 +7,7 @@ use multiversx_sdk::{
     chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
-use crate::{InteractorError, InteractorSimulateGasAsync};
+use crate::{InteractorError, InteractorResult, InteractorSimulateGasAsync};
 
 use super::{
     InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction, InteractorPrepareAsync,
@@ -16,7 +16,7 @@ use super::{
 
 async fn simulate_gas_async_transfer<'w, GatewayProxy, From, To, Payment, Gas>(
     tx: Tx<InteractorEnvExec<'w, GatewayProxy>, From, To, Payment, Gas, (), ()>,
-) -> Result<GasResult, InteractorError>
+) -> InteractorResult<GasResult>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -34,7 +34,7 @@ where
 
 async fn dispatch_async_transfer<'w, GatewayProxy, From, To, Payment, Gas>(
     tx: Tx<InteractorEnvExec<'w, GatewayProxy>, From, To, Payment, Gas, (), ()>,
-) -> Result<(), InteractorError>
+) -> InteractorResult<()>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -62,7 +62,7 @@ where
 {
     type Result = ();
 
-    fn try_run(self) -> impl std::future::Future<Output = Result<Self::Result, InteractorError>> {
+    fn try_run(self) -> impl std::future::Future<Output = InteractorResult<Self::Result>> {
         dispatch_async_transfer(self)
     }
 }
@@ -94,9 +94,7 @@ where
     Payment: TxPayment<InteractorEnvExec<'w, GatewayProxy>>,
     Gas: TxGas<InteractorEnvExec<'w, GatewayProxy>>,
 {
-    fn try_simulate_gas(
-        self,
-    ) -> impl std::future::Future<Output = Result<GasResult, InteractorError>> {
+    fn try_simulate_gas(self) -> impl std::future::Future<Output = InteractorResult<GasResult>> {
         simulate_gas_async_transfer(self)
     }
 }

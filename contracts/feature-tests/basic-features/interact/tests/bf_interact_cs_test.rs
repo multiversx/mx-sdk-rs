@@ -22,7 +22,8 @@ async fn cs_interactor() -> BasicFeaturesInteract {
     let interactor = HttpInteractor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     let wallet_address = config.wallet.address();
     BasicFeaturesInteract {
         interactor,

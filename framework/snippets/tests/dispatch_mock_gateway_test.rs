@@ -3,8 +3,8 @@
 use std::cell::{Cell, RefCell};
 
 use multiversx_sc_snippets::{
-    DispatchError, InteractorBase, InteractorError, SigningError, TxDispatchSettings,
-    TxSendSettings,
+    DispatchError, InteractorBase, InteractorError, InteractorResult, SigningError,
+    TxDispatchSettings, TxSendSettings,
     sdk::{
         data::transaction::Transaction,
         gateway::{GatewayAsyncService, GatewayError, GatewayRequest},
@@ -155,6 +155,7 @@ async fn mock_interactor() -> InteractorBase<MockGateway> {
     InteractorBase::<MockGateway>::empty()
         .with_connection("mock")
         .await
+        .unwrap()
 }
 
 fn alice_wallet() -> Wallet {
@@ -171,9 +172,7 @@ fn transfer_from_alice() -> Transaction {
 }
 
 /// Sets the nonce, signs and dispatches a transfer from alice; returns the nonce it got.
-async fn dispatch_transfer(
-    interactor: &mut InteractorBase<MockGateway>,
-) -> Result<u64, InteractorError> {
+async fn dispatch_transfer(interactor: &mut InteractorBase<MockGateway>) -> InteractorResult<u64> {
     let mut tx = transfer_from_alice();
     interactor.set_tx_nonce(&mut tx).await?;
     let nonce = tx.nonce;
@@ -291,7 +290,7 @@ async fn nonce_retrieval_failure_is_a_gateway_error() {
 #[tokio::test]
 async fn connection_failure_is_a_gateway_error() {
     let err = InteractorBase::<MockGateway>::empty()
-        .try_with_connection(UNREACHABLE)
+        .with_connection(UNREACHABLE)
         .await
         .err()
         .unwrap();

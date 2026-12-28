@@ -5,7 +5,7 @@ use multiversx_sdk::{
 
 use std::future::Future;
 
-use crate::{InteractorBase, InteractorError};
+use crate::{InteractorBase, InteractorError, InteractorResult};
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
@@ -56,7 +56,7 @@ pub trait InteractorRunAsync: Sized {
     /// [`dispatch_settings`](InteractorBase::dispatch_settings). If, according to these settings,
     /// it was only written, or sent without waiting for its result, the error is
     /// [`DispatchError::Interrupted`](crate::DispatchError::Interrupted), wrapped in [`InteractorError::Dispatch`].
-    fn try_run(self) -> impl Future<Output = Result<Self::Result, InteractorError>>;
+    fn try_run(self) -> impl Future<Output = InteractorResult<Self::Result>>;
 
     /// Same as [`try_run`](Self::try_run), but panics on error.
     fn run(self) -> impl Future<Output = Self::Result> {
@@ -87,7 +87,7 @@ pub trait InteractorSimulateGasAsync: Sized {
     /// No actual state changes are committed to the network.
     ///
     /// The error is for when the gateway could not run the simulation.
-    fn try_simulate_gas(self) -> impl Future<Output = Result<GasResult, InteractorError>>;
+    fn try_simulate_gas(self) -> impl Future<Output = InteractorResult<GasResult>>;
 
     /// Same as [`try_simulate_gas`](Self::try_simulate_gas), but panics on error.
     fn simulate_gas(self) -> impl Future<Output = GasResult> {

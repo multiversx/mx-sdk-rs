@@ -5,8 +5,8 @@ use multiversx_sc::imports::Bech32Address;
 use multiversx_sc_snippets::{
     TxDispatchSettings, TxKind,
     imports::{
-        BytesValue, Interactor, InteractorError, InterpretableFrom, InterpreterContext,
-        ManagedArgBuffer, ManagedBuffer, StaticApi, TxExpect,
+        BytesValue, Interactor, InteractorError, InteractorResult, InterpretableFrom,
+        InterpreterContext, ManagedArgBuffer, ManagedBuffer, StaticApi, TxExpect,
     },
     sdk::{data::transaction::Transaction, wallet::Wallet},
 };
@@ -16,18 +16,16 @@ use serde_json::Value;
 use crate::cli::cli_args_sender::{self, SenderArgs};
 use crate::cli::cli_args_tx::{GatewayArgs, RelayerArgs, TxArgs};
 
-pub(super) fn load_wallet(sender: &SenderArgs) -> Result<Wallet, InteractorError> {
+pub(super) fn load_wallet(sender: &SenderArgs) -> InteractorResult<Wallet> {
     cli_args_sender::load_wallet(sender).map_err(InteractorError::Setup)
 }
 
-pub(super) fn load_relayer_wallet(
-    relayer_args: &RelayerArgs,
-) -> Result<Option<Wallet>, InteractorError> {
+pub(super) fn load_relayer_wallet(relayer_args: &RelayerArgs) -> InteractorResult<Option<Wallet>> {
     cli_args_sender::load_relayer_wallet(relayer_args).map_err(InteractorError::Setup)
 }
 
 /// Reads the contract code, for deploys and upgrades.
-pub(super) fn read_bytecode(path: &std::path::Path) -> Result<BytesValue, InteractorError> {
+pub(super) fn read_bytecode(path: &std::path::Path) -> InteractorResult<BytesValue> {
     fs::read(path).map(BytesValue::from).map_err(|err| {
         InteractorError::Setup(anyhow!(
             "failed to read bytecode from {}: {err}",
@@ -38,9 +36,7 @@ pub(super) fn read_bytecode(path: &std::path::Path) -> Result<BytesValue, Intera
 
 /// Load a transaction from an mxpy-compatible interaction JSON file.
 /// Accepts both `{"emittedTransaction": {...}}` and `{"tx": {...}}` wrappers.
-pub(super) fn load_transaction_from_file(
-    path: &std::path::Path,
-) -> Result<Transaction, InteractorError> {
+pub(super) fn load_transaction_from_file(path: &std::path::Path) -> InteractorResult<Transaction> {
     read_transaction(path).map_err(InteractorError::Setup)
 }
 
@@ -66,9 +62,7 @@ fn read_transaction(path: &std::path::Path) -> Result<Transaction> {
 
 /// Interpret a list of mandos-format argument strings (e.g. `0x1a`, `str:hello`, `42`)
 /// into a `ManagedArgBuffer` ready to be passed to `.arguments_raw()`.
-pub fn build_arg_buffer(
-    arguments: &[String],
-) -> Result<ManagedArgBuffer<StaticApi>, InteractorError> {
+pub fn build_arg_buffer(arguments: &[String]) -> InteractorResult<ManagedArgBuffer<StaticApi>> {
     interpret_arg_buffer(arguments).map_err(InteractorError::Setup)
 }
 
@@ -89,9 +83,9 @@ fn interpret_arg_buffer(arguments: &[String]) -> Result<ManagedArgBuffer<StaticA
 pub(super) async fn create_interactor(
     gateway: &GatewayArgs,
     tx: &TxArgs,
-) -> Result<Interactor, InteractorError> {
+) -> InteractorResult<Interactor> {
     let mut interactor = Interactor::empty()
-        .try_with_connection(&gateway.proxy)
+        .with_connection(&gateway.proxy)
         .await?
         .use_chain_simulator_auto()
         .with_dispatch_settings(tx.dispatch_settings());
@@ -107,10 +101,7 @@ fn apply_gas_price(interactor: &mut Interactor, tx_args: &TxArgs) {
     }
 }
 
-fn validate_chain_id(
-    interactor: &Interactor,
-    gateway_args: &GatewayArgs,
-) -> Result<(), InteractorError> {
+fn validate_chain_id(interactor: &Interactor, gateway_args: &GatewayArgs) -> InteractorResult<()> {
     if let Some(chain_id) = &gateway_args.chain {
         interactor.validate_chain_id(chain_id)?;
     }
@@ -118,7 +109,7 @@ fn validate_chain_id(
 }
 
 /// Parses a bech32 address argument.
-pub(super) fn parse_bech32_address(address: &str) -> Result<Bech32Address, InteractorError> {
+pub(super) fn parse_bech32_address(address: &str) -> InteractorResult<Bech32Address> {
     Bech32Address::try_from_bech32_string(address.to_owned())
         .map_err(|e| InteractorError::Setup(anyhow!("invalid address {address}: {e}")))
 }
@@ -131,11 +122,11 @@ pub(super) async fn dispatch_loaded_tx(
     tx: Transaction,
     gateway_proxy: &str,
     settings: TxDispatchSettings,
-) -> Result<(), InteractorError> {
+) -> InteractorResult<()> {
     let mut interactor = Interactor::empty();
     if settings.send.is_some() {
         interactor = interactor
-            .try_with_connection(gateway_proxy)
+            .with_connection(gateway_proxy)
             .await?
             .use_chain_simulator_auto();
         interactor.validate_chain_id(&tx.chain_id)?;
@@ -150,7 +141,7 @@ pub(super) async fn dispatch_loaded_tx(
 pub async fn load_relayer_for_interactor(
     interactor: &mut Interactor,
     relayer_args: &RelayerArgs,
-) -> Result<Option<Bech32Address>, InteractorError> {
+) -> InteractorResult<Option<Bech32Address>> {
     let explicit_address = relayer_args
         .relayer
         .as_ref()

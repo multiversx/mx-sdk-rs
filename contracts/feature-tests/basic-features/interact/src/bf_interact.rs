@@ -17,10 +17,10 @@ const CODE_EXPR_STORAGE_BYTES: MxscPath =
 
 const CODE_EXPR: MxscPath = MxscPath::new("../output/basic-features.mxsc.json");
 
-pub async fn basic_features_cli() {
+pub async fn basic_features_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut bf_interact = BasicFeaturesInteract::init().await;
+    let mut bf_interact = BasicFeaturesInteract::init().await?;
 
     let cli = bf_interact_cli::InteractCli::parse();
     match cli.command {
@@ -65,6 +65,8 @@ pub async fn basic_features_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct BasicFeaturesInteract {
@@ -75,17 +77,17 @@ pub struct BasicFeaturesInteract {
 }
 
 impl BasicFeaturesInteract {
-    pub async fn init() -> Self {
+    pub async fn init() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
         let wallet_address = config.wallet.address();
-        Self {
+        Ok(Self {
             interactor,
             wallet_address,
             state,
             large_storage_payload: Vec::new(),
-        }
+        })
     }
 
     pub async fn add_validator_key(&mut self) {

@@ -16,13 +16,13 @@ pub const FORWARDER_UPDATE_TOKEN_INTERACTOR_TRACE_PATH: &str =
 pub const FORWARDER_MODIFY_CREATOR_INTERACTOR_TRACE_PATH: &str =
     "scenarios/forwarder_modify_creator_scenario.scen.json";
 
-pub async fn forwarder_cli() {
+pub async fn forwarder_cli() -> InteractorResult<()> {
     env_logger::init();
 
     let mut args = std::env::args();
     let _ = args.next();
     let cmd = args.next().expect("at least one argument required");
-    let mut interact = ContractInteract::new(None).await;
+    let mut interact = ContractInteract::new(None).await?;
     match cmd.as_str() {
         "deploy" => interact.deploy().await,
         "send_egld" => interact.send_egld().await,
@@ -119,6 +119,8 @@ pub async fn forwarder_cli() {
         "lastErrorMessage" => interact.last_error_message().await,
         _ => panic!("unknown command: {}", cmd),
     }
+
+    Ok(())
 }
 
 /// Contract Interact configuration
@@ -165,16 +167,16 @@ pub struct ContractInteract {
 }
 
 impl ContractInteract {
-    pub async fn new(trace_path: Option<&str>) -> Self {
+    pub async fn new(trace_path: Option<&str>) -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
 
         if let Some(path) = trace_path {
             interactor = interactor.with_tracer(path).await;
         }
 
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        Self {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(Self {
             interactor,
             wallet_address: config.wallet.address(),
             contract_code: BytesValue::interpret_from(
@@ -182,7 +184,7 @@ impl ContractInteract {
                 &InterpreterContext::default(),
             ),
             state,
-        }
+        })
     }
 
     pub async fn deploy(&mut self) {

@@ -15,7 +15,8 @@ async fn cs_interactor() -> PayableInteract {
     let interactor = HttpInteractor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     PayableInteract {
         interactor,
         config,

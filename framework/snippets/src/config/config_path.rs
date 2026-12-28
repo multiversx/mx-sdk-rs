@@ -24,7 +24,7 @@ thread_local! {
 ///
 /// Use this type for any path field in a config struct that may be specified
 /// relative to the config file. When the config is loaded via
-/// [`load_toml_config`], [`CONFIG_BASE_DIR`] is set to the config file's parent
+/// [`load_toml_config`](super::load_toml_config), `CONFIG_BASE_DIR` is set to the config file's parent
 /// directory, and every `ConfigPath` field is resolved against it.
 ///
 /// Absolute paths pass through unchanged. Programmatically constructed

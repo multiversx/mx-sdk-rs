@@ -14,7 +14,7 @@ use multiversx_sdk::{
     chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
 };
 
-use crate::{InteractorBase, InteractorError, InteractorSimulateGasAsync};
+use crate::{InteractorBase, InteractorError, InteractorResult, InteractorSimulateGasAsync};
 
 use super::{
     InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction, InteractorPrepareAsync,
@@ -32,7 +32,7 @@ async fn dispatch_async_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, 
         DeployCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, InteractorError>
+) -> InteractorResult<<RH::ListReturns as NestedTupleFlatten>::Unpacked>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -62,7 +62,7 @@ async fn run_simulate_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH
         DeployCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> Result<GasResult, InteractorError>
+) -> InteractorResult<GasResult>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -100,7 +100,7 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    fn try_run(self) -> impl std::future::Future<Output = Result<Self::Result, InteractorError>> {
+    fn try_run(self) -> impl std::future::Future<Output = InteractorResult<Self::Result>> {
         dispatch_async_deploy(self)
     }
 }
@@ -151,9 +151,7 @@ where
     CodeValue: TxCodeValue<InteractorEnvExec<'w, GatewayProxy>>,
     RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
 {
-    fn try_simulate_gas(
-        self,
-    ) -> impl std::future::Future<Output = Result<GasResult, InteractorError>> {
+    fn try_simulate_gas(self) -> impl std::future::Future<Output = InteractorResult<GasResult>> {
         run_simulate_deploy(self)
     }
 }

@@ -7,7 +7,7 @@ use multiversx_sdk::gateway::{
     ChainSimulatorSetStateRequest, GatewayAsyncService, GatewayError, SetStateAccount,
 };
 
-use crate::{InteractorBase, InteractorError};
+use crate::{InteractorBase, InteractorError, InteractorResult};
 
 pub const ALL_ACTIVATIONS_EPOCH: u64 = 2;
 
@@ -71,7 +71,7 @@ where
     }
 
     /// Convenience method to wait enough blocks until all relevant activations are processed.
-    pub async fn try_generate_blocks_until_all_activations(&self) -> Result<(), InteractorError> {
+    pub async fn try_generate_blocks_until_all_activations(&self) -> InteractorResult<()> {
         self.generate_blocks_until_epoch(ALL_ACTIVATIONS_EPOCH)
             .await
             .map_err(|err| {
@@ -141,7 +141,7 @@ where
     /// (see [`InteractorBase::retrieve_account`]) on the chain simulator.
     ///
     /// Fails if the file exists but cannot be read or parsed.
-    pub async fn set_state_for_saved_accounts(&self) -> Result<String, InteractorError> {
+    pub async fn set_state_for_saved_accounts(&self) -> InteractorResult<String> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }

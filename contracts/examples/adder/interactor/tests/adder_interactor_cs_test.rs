@@ -27,7 +27,8 @@ async fn test_interactor() -> AdderInteractor {
     let interactor = Interactor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     AdderInteractor {
         interactor,
         config,

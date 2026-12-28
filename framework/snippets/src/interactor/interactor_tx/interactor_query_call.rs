@@ -10,13 +10,13 @@ use multiversx_sc_scenario::{
 };
 use multiversx_sdk::{data::transaction::Transaction, gateway::GatewayAsyncService};
 
-use crate::{InteractorBase, InteractorError};
+use crate::{InteractorBase, InteractorError, InteractorResult};
 
 use super::{InteractorEnvQuery, InteractorPrepareAsync, InteractorQueryStep, InteractorRunAsync};
 
 async fn run_async_query<'w, GatewayProxy, To, Payment, RH>(
     tx: Tx<InteractorEnvQuery<'w, GatewayProxy>, (), To, Payment, (), FunctionCall<StaticApi>, RH>,
-) -> Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, InteractorError>
+) -> InteractorResult<<RH::ListReturns as NestedTupleFlatten>::Unpacked>
 where
     GatewayProxy: GatewayAsyncService,
     To: TxToSpecified<InteractorEnvQuery<'w, GatewayProxy>>,
@@ -44,7 +44,7 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    fn try_run(self) -> impl std::future::Future<Output = Result<Self::Result, InteractorError>> {
+    fn try_run(self) -> impl std::future::Future<Output = InteractorResult<Self::Result>> {
         run_async_query(self)
     }
 }

@@ -1,6 +1,6 @@
 #![allow(deprecated)]
 
-use crate::{InteractorBase, InteractorError};
+use crate::{InteractorBase, InteractorError, InteractorResult};
 use multiversx_sc_scenario::{
     imports::ReturnCode,
     mandos_system::ScenarioRunner,
@@ -17,10 +17,7 @@ where
     ///
     /// A query that runs and fails is saved as a response with an error status,
     /// for the result handlers to process. The error is for when the gateway could not run it.
-    pub async fn perform_sc_query(
-        &mut self,
-        step: &mut ScQueryStep,
-    ) -> Result<(), InteractorError> {
+    pub async fn perform_sc_query(&mut self, step: &mut ScQueryStep) -> InteractorResult<()> {
         let hrp = self.network_config().address_hrp;
 
         let sc_address = step.tx.to.to_address().to_bech32(hrp);

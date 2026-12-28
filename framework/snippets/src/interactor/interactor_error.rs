@@ -4,6 +4,9 @@ use multiversx_sdk::gateway::GatewayError;
 
 use super::{DispatchError, FileError, SigningError};
 
+/// Result of an interactor operation that can fail.
+pub type InteractorResult<T> = Result<T, InteractorError>;
+
 /// Everything that can go wrong when using the interactor framework.
 ///
 /// Meant for callers that return errors instead of panicking, such as `sc-meta tx`.

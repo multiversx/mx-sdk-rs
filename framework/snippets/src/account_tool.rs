@@ -1,4 +1,4 @@
-use crate::{InteractorError, sdk_core::data::esdt::EsdtBalance};
+use crate::{InteractorError, InteractorResult, sdk_core::data::esdt::EsdtBalance};
 use multiversx_chain_scenario_format::interpret_trait::IntoRaw;
 use multiversx_sc_scenario::{
     imports::Bech32Address,
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 pub async fn print_account_as_scenario_set_state<GatewayProxy: GatewayAsyncService>(
     gateway_proxy: GatewayProxy,
     address_bech32_string: String,
-) -> Result<(), InteractorError> {
+) -> InteractorResult<()> {
     let address =
         Bech32Address::try_from_bech32_string(address_bech32_string.clone()).map_err(|err| {
             InteractorError::Setup(anyhow::anyhow!(
@@ -48,7 +48,7 @@ fn build_scenario(set_state: SetStateStep) -> Scenario {
 pub async fn retrieve_account_as_scenario_set_state<GatewayProxy: GatewayAsyncService>(
     api: &GatewayProxy,
     bech32_address: &Bech32Address,
-) -> Result<(SetStateAccount, SetStateStep), InteractorError> {
+) -> InteractorResult<(SetStateAccount, SetStateStep)> {
     let sdk_account = api
         .request(GetAccountRequest::new(bech32_address))
         .await

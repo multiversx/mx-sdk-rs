@@ -10,10 +10,10 @@ use multiversx_sc_snippets::imports::*;
 use proxies::*;
 use state::State;
 
-pub async fn forwarder_blind_cli() {
+pub async fn forwarder_blind_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interact = ContractInteract::new().await;
+    let mut interact = ContractInteract::new().await?;
 
     let cli = cli::InteractCli::parse();
     match &cli.command {
@@ -91,6 +91,8 @@ pub async fn forwarder_blind_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 #[derive(Copy, Clone)]
@@ -109,9 +111,9 @@ pub struct ContractInteract {
 }
 
 impl ContractInteract {
-    pub async fn new() -> Self {
+    pub async fn new() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
+        let config: Config = interactor.load_config_toml().await?;
         interactor.gas_price *= 25;
 
         let wallet_addresses: Vec<Bech32Address> = if config.wallets.is_empty() {
@@ -125,12 +127,12 @@ impl ContractInteract {
                 .collect()
         };
 
-        ContractInteract {
+        Ok(ContractInteract {
             interactor,
             wallet_addresses,
             config,
             state: State::load_state(),
-        }
+        })
     }
 
     pub async fn deploy(&mut self) {

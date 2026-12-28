@@ -18,7 +18,7 @@ use std::{
 };
 
 use crate::{
-    FileError, InteractorError, Sender, TxDispatchSettings,
+    FileError, InteractorError, InteractorResult, Sender, TxDispatchSettings,
     account_tool::retrieve_account_as_scenario_set_state,
     config::{InteractorConfig, load_toml_config},
 };
@@ -142,7 +142,7 @@ where
     }
 
     /// Creates an interactor connected to `gateway_uri`.
-    pub async fn try_new(gateway_uri: &str) -> Result<Self, InteractorError> {
+    pub async fn try_new(gateway_uri: &str) -> InteractorResult<Self> {
         Self::empty().with_connection(gateway_uri).await
     }
 
@@ -152,7 +152,9 @@ where
     ///
     /// Panics if the gateway cannot be reached. See [`Self::try_new`].
     pub async fn new(gateway_uri: &str) -> Self {
-        Self::empty().with_connection(gateway_uri).await
+        Self::try_new(gateway_uri)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Initializes the interactor current directory.
@@ -176,7 +178,7 @@ where
     /// - `explorer_url`
     ///
     /// Fails if the network config cannot be retrieved; the interactor stays uninitialized then.
-    async fn try_init_connection(&mut self, gateway_uri: &str) -> Result<(), InteractorError> {
+    async fn try_init_connection(&mut self, gateway_uri: &str) -> InteractorResult<()> {
         let proxy = GatewayProxy::from_uri(gateway_uri);
         let network_config = proxy.request(NetworkConfigRequest).await.map_err(|err| {
             InteractorError::gateway(
@@ -210,7 +212,7 @@ where
     /// Applies connection settings from a typed config.
     ///
     /// This initializes the gateway connection and chain-simulator toggle.
-    async fn try_apply_config_connection<C>(&mut self, config: &C) -> Result<(), InteractorError>
+    async fn try_apply_config_connection<C>(&mut self, config: &C) -> InteractorResult<()>
     where
         C: InteractorConfig,
     {
@@ -224,7 +226,7 @@ where
     /// Initializes connection-dependent fields on an interactor.
     ///
     /// Fails if the network config cannot be retrieved from the gateway.
-    pub async fn with_connection(mut self, gateway_uri: &str) -> Result<Self, InteractorError> {
+    pub async fn with_connection(mut self, gateway_uri: &str) -> InteractorResult<Self> {
         self.try_init_connection(gateway_uri).await?;
         Ok(self)
     }
@@ -238,7 +240,7 @@ where
     /// # Panics
     ///
     /// Panics if the interactor is already initialized (a programming error, not a setup failure).
-    pub async fn load_config<C>(&mut self, config: &C) -> Result<(), InteractorError>
+    pub async fn load_config<C>(&mut self, config: &C) -> InteractorResult<()>
     where
         C: InteractorConfig,
     {
@@ -251,7 +253,7 @@ where
     }
 
     /// Builder-style variant of [`Self::load_config`].
-    pub async fn with_config<C>(mut self, config: &C) -> Result<Self, InteractorError>
+    pub async fn with_config<C>(mut self, config: &C) -> InteractorResult<Self>
     where
         C: InteractorConfig,
     {
@@ -260,21 +262,17 @@ where
     }
 
     /// Loads `config.toml` from [`InteractorBase::current_dir`] and initializes the interactor.
-    pub async fn load_config_toml<C>(&mut self) -> Result<C, InteractorError>
+    pub async fn load_config_toml<C>(&mut self) -> InteractorResult<C>
     where
         C: InteractorConfig + serde::de::DeserializeOwned,
     {
-        self.load_config_from_file(DEFAULT_CONFIG_FILE_NAME)
-            .await
+        self.load_config_from_file(DEFAULT_CONFIG_FILE_NAME).await
     }
 
     /// Loads a config file relative to [`InteractorBase::current_dir`] and initializes the interactor.
     ///
     /// Returns the parsed config value so callers can keep their typed config.
-    pub async fn load_config_from_file<C, P>(
-        &mut self,
-        config_file: P,
-    ) -> Result<C, InteractorError>
+    pub async fn load_config_from_file<C, P>(&mut self, config_file: P) -> InteractorResult<C>
     where
         C: InteractorConfig + serde::de::DeserializeOwned,
         P: AsRef<Path>,
@@ -319,7 +317,7 @@ where
     }
 
     /// Validates that `chain_id` matches the chain ID reported by the gateway.
-    pub fn validate_chain_id(&self, chain_id: &str) -> Result<(), InteractorError> {
+    pub fn validate_chain_id(&self, chain_id: &str) -> InteractorResult<()> {
         let gateway_chain_id = &self.network_config().chain_id;
         if chain_id != gateway_chain_id {
             return Err(InteractorError::ChainIdMismatch {
@@ -351,10 +349,7 @@ where
     ///
     /// Returns the wallet address. Fails if funding it on the chain simulator fails;
     /// the wallet is not registered then.
-    pub async fn try_register_wallet(
-        &mut self,
-        wallet: Wallet,
-    ) -> Result<Address, InteractorError> {
+    pub async fn try_register_wallet(&mut self, wallet: Wallet) -> InteractorResult<Address> {
         let address = wallet.to_address();
         let bech32 = address.to_bech32(self.get_hrp());
 
@@ -445,7 +440,7 @@ where
     pub async fn try_retrieve_account(
         &mut self,
         wallet_address: &Bech32Address,
-    ) -> Result<(), InteractorError> {
+    ) -> InteractorResult<()> {
         let (set_state_account, set_state_step) =
             retrieve_account_as_scenario_set_state(self.proxy(), wallet_address).await?;
         self.pre_runners.run_set_state_step(&set_state_step);
@@ -511,7 +506,7 @@ where
     pub fn try_set_current_dir_from_workspace(
         &mut self,
         relative_path: &str,
-    ) -> Result<&mut Self, InteractorError> {
+    ) -> InteractorResult<&mut Self> {
         let mut path = find_current_workspace().ok_or_else(|| {
             InteractorError::Setup(anyhow::anyhow!(
                 "could not locate the cargo workspace of the current directory"
@@ -559,5 +554,4 @@ where
         };
         Ok(crate::AutoSave::new(value, path))
     }
-
 }

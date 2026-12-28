@@ -1,4 +1,4 @@
-use crate::{InteractorBase, InteractorError, TxKind};
+use crate::{InteractorBase, InteractorResult, TxKind};
 use multiversx_sc_scenario::{
     imports::Bech32Address,
     mandos_system::ScenarioRunner,
@@ -41,7 +41,7 @@ where
     async fn sc_deploy_to_blockchain_signed_tx(
         &mut self,
         sc_deploy_step: &ScDeployStep,
-    ) -> Result<Transaction, InteractorError> {
+    ) -> InteractorResult<Transaction> {
         let mut transaction = self.sc_deploy_to_blockchain_tx(sc_deploy_step);
         // Set relayer field before signing — it is included in the signing bytes.
         self.set_tx_nonce(&mut transaction).await?;
@@ -64,7 +64,7 @@ where
     pub async fn sc_deploy_dispatch(
         &mut self,
         sc_deploy_step: &mut ScDeployStep,
-    ) -> Result<(), InteractorError> {
+    ) -> InteractorResult<()> {
         let mut transaction = self
             .sc_deploy_to_blockchain_signed_tx(sc_deploy_step)
             .await?;
@@ -116,7 +116,7 @@ where
     pub async fn sc_deploy_simulate(
         &mut self,
         sc_deploy_step: &ScDeployStep,
-    ) -> Result<GasResult, InteractorError> {
+    ) -> InteractorResult<GasResult> {
         let transaction = self
             .sc_deploy_to_blockchain_signed_tx(sc_deploy_step)
             .await?;

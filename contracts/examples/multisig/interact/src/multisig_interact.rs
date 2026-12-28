@@ -15,10 +15,10 @@ use multiversx_sc_snippets::imports::*;
 const INTERACTOR_SCENARIO_TRACE_PATH: &str = "multisig_interactor_trace.scen.json";
 
 #[tokio::main]
-async fn main() {
+async fn main() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut multisig_interact = MultisigInteract::init().await;
+    let mut multisig_interact = MultisigInteract::init().await?;
 
     let cli = multisig_interact_cli::InteractCli::parse();
     match &cli.command {
@@ -71,6 +71,8 @@ async fn main() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 struct MultisigInteract {
@@ -82,22 +84,22 @@ struct MultisigInteract {
 }
 
 impl MultisigInteract {
-    async fn init() -> Self {
+    async fn init() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
+        let config: Config = interactor.load_config_toml().await?;
         let interactor = interactor.with_tracer(INTERACTOR_SCENARIO_TRACE_PATH).await;
         let multisig_code = BytesValue::interpret_from(
             format!("mxsc:{}", config.general.contract_path),
             &InterpreterContext::default(),
         );
 
-        Self {
+        Ok(Self {
             interactor,
             collection_token_identifier: String::new(),
             multisig_code,
             config,
             state: State::load_state(),
-        }
+        })
     }
 
     async fn set_state(&mut self) {

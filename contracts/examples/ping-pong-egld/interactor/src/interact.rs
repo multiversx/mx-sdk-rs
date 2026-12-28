@@ -42,10 +42,10 @@ pub const INTERACTOR_SCENARIO_TRACE_PATH: &str = "interactor_trace.scen.json";
 
 const PING_PONG_CODE: MxscPath = MxscPath::new("../output/ping-pong-egld.mxsc.json");
 
-pub async fn ping_pong_egld_cli() {
+pub async fn ping_pong_egld_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interact = PingPongEgldInteract::new().await;
+    let mut interact = PingPongEgldInteract::new().await?;
 
     let cli = interact_cli::InteractCli::parse();
     match &cli.command {
@@ -141,6 +141,8 @@ pub async fn ping_pong_egld_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct PingPongEgldInteract {
@@ -150,18 +152,18 @@ pub struct PingPongEgldInteract {
 }
 
 impl PingPongEgldInteract {
-    pub async fn new() -> Self {
+    pub async fn new() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty()
             .with_current_dir(env!("CARGO_MANIFEST_DIR"))
             .with_tracer(INTERACTOR_SCENARIO_TRACE_PATH)
             .await;
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        Self {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(Self {
             interactor,
             config,
             state,
-        }
+        })
     }
 
     pub async fn set_state(&mut self) {

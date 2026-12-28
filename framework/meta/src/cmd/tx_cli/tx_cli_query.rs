@@ -1,14 +1,14 @@
 use anyhow::anyhow;
 use multiversx_sc_snippets::{
     hex,
-    imports::{GatewayHttpProxy, Interactor, InteractorError},
+    imports::{GatewayHttpProxy, Interactor, InteractorError, InteractorResult},
     sdk::data::vm::VMQueryInput,
 };
 
 use super::tx_cli_common::{build_arg_buffer, parse_bech32_address};
 use crate::cli::cli_args_tx::QueryArgs;
 
-pub async fn tx_query(args: &QueryArgs) -> Result<(), InteractorError> {
+pub async fn tx_query(args: &QueryArgs) -> InteractorResult<()> {
     let contract = parse_bech32_address(&args.contract)?;
 
     // Encode arguments as hex strings (the gateway expects hex, no "0x" prefix).
