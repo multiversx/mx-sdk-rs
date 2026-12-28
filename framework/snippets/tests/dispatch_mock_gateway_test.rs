@@ -4,7 +4,8 @@ use std::cell::{Cell, RefCell};
 
 use multiversx_sc_snippets::{
     ChainSimulatorOutcome, DispatchError, InteractorBase, InteractorError, InteractorResult,
-    SigningError, TxDispatchSettings, TxSendSettings,
+    SigningError, StepBuffer, TxDispatchSettings, TxSendSettings,
+    imports::{ScCallStep, TxExpect},
     sdk::{
         data::transaction::Transaction,
         gateway::{GatewayAsyncService, GatewayError, GatewayRequest},
@@ -26,6 +27,8 @@ enum Polling {
     SuccessWithoutHash,
     /// The transaction is executed successfully, but one of its log topics is not valid base64.
     SuccessWithInvalidLog,
+    /// The transaction is executed, and fails.
+    Fail,
 }
 
 struct MockGateway {
@@ -34,6 +37,8 @@ struct MockGateway {
     account_nonce: Cell<u64>,
     polling: Cell<Polling>,
     fail_broadcast: Cell<bool>,
+    /// Broadcasts fail once this many transactions were sent.
+    fail_broadcast_after: Cell<Option<usize>>,
     fail_account: Cell<bool>,
     owner_address: RefCell<String>,
     sent_nonces: RefCell<Vec<u64>>,
@@ -54,6 +59,7 @@ impl GatewayAsyncService for MockGateway {
             account_nonce: Cell::new(ACCOUNT_NONCE),
             polling: Cell::new(Polling::Outage),
             fail_broadcast: Cell::new(false),
+            fail_broadcast_after: Cell::new(None),
             fail_account: Cell::new(false),
             owner_address: RefCell::new(String::new()),
             sent_nonces: RefCell::new(Vec::new()),
@@ -86,7 +92,11 @@ impl GatewayAsyncService for MockGateway {
                 }}
             }),
             "transaction/send" => {
-                if self.fail_broadcast.get() {
+                let limit_reached = self
+                    .fail_broadcast_after
+                    .get()
+                    .is_some_and(|limit| self.sent_nonces.borrow().len() >= limit);
+                if self.fail_broadcast.get() || limit_reached {
                     return Err(GatewayError::rejected("bad_request", "broadcast refused"));
                 }
                 let tx = serde_json::to_value(request.get_payload()).unwrap();
@@ -135,6 +145,10 @@ impl GatewayAsyncService for MockGateway {
                     "error": "", "code": "successful",
                     "data": { "status": "success", "reason": "" }
                 }),
+                Polling::Fail => serde_json::json!({
+                    "error": "", "code": "successful",
+                    "data": { "status": "fail", "reason": "insufficient funds" }
+                }),
             },
             endpoint if endpoint.starts_with("transaction/") => {
                 let logs = match self.polling.get() {
@@ -144,6 +158,14 @@ impl GatewayAsyncService for MockGateway {
                             "address": test_wallets::alice().to_address().to_bech32_default().to_string(),
                             "identifier": "someEvent",
                             "topics": ["not base64!"]
+                        }]
+                    }),
+                    Polling::Fail => serde_json::json!({
+                        "address": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                        "events": [{
+                            "address": test_wallets::alice().to_address().to_bech32_default().to_string(),
+                            "identifier": "signalError",
+                            "topics": ["", "aW5zdWZmaWNpZW50IGZ1bmRz"] // base64("insufficient funds")
                         }]
                     }),
                     _ => serde_json::Value::Null,
@@ -157,7 +179,7 @@ impl GatewayAsyncService for MockGateway {
                         "sender": test_wallets::alice().to_address().to_bech32_default().to_string(),
                         "gasPrice": 1000000000, "gasLimit": 50000, "sourceShard": 0,
                         "destinationShard": 0, "processingTypeOnDestination": "MoveBalance",
-                        "status": "success"
+                        "status": if matches!(self.polling.get(), Polling::Fail) { "fail" } else { "success" }
                     }}
                 })
             }
@@ -621,4 +643,162 @@ async fn inject_validator_reward_rejects_an_invalid_balance() {
         "{err}"
     );
     assert!(interactor.proxy().set_states.borrow().is_empty());
+}
+
+/// SC call steps from alice to herself, as a batch would send them.
+fn alice_call_steps(count: usize) -> Vec<ScCallStep> {
+    let alice = format!("bech32:{}", alice_bech32());
+    (0..count)
+        .map(|_| {
+            ScCallStep::new()
+                .from(alice.as_str())
+                .to(alice.as_str())
+                .function("doSomething")
+                .gas_limit(5_000_000u64)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn batch_success() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().polling.set(Polling::SuccessWithoutHash);
+
+    let mut steps = alice_call_steps(2);
+    let outcomes = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap();
+
+    assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
+    assert!(steps.iter().all(|step| step.response.is_some()));
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1]
+    );
+}
+
+#[tokio::test]
+async fn batch_results_are_per_tx() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor
+        .proxy()
+        .polling
+        .set(Polling::SuccessWithInvalidLog);
+
+    let mut steps = alice_call_steps(2);
+    let outcomes = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap();
+
+    assert_eq!(outcomes.len(), 2);
+    for outcome in outcomes {
+        assert!(
+            matches!(outcome, Err(DispatchError::InvalidResponse { .. })),
+            "{outcome:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn batch_result_timeout() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+
+    let mut steps = alice_call_steps(1);
+    let outcomes = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&outcomes[0], Err(DispatchError::ResultTimeout { tx_hash }) if tx_hash == TX_HASH),
+        "{outcomes:?}"
+    );
+}
+
+#[tokio::test]
+async fn batch_broadcast_failure_stops_the_batch() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().fail_broadcast_after.set(Some(1));
+
+    let mut steps = alice_call_steps(3);
+    let err = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "failed to broadcast transaction 2 of 3 in the batch (already sent: {TX_HASH}): \
+             the gateway returned an error (bad_request): broadcast refused"
+        )
+    );
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE]
+    );
+}
+
+#[tokio::test]
+async fn batch_sends_nothing_on_setup_failure() {
+    // not registered
+    let mut interactor = mock_interactor().await;
+    let mut steps = alice_call_steps(2);
+    let err = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InteractorError::Signing(_)), "{err}");
+
+    // settings a batch cannot honor
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    interactor.register_wallet(alice_wallet()).await;
+    let err = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InteractorError::Setup(_)), "{err}");
+
+    assert!(interactor.proxy().sent_nonces.borrow().is_empty());
+}
+
+#[tokio::test]
+#[should_panic(expected = "was sent, but its result could not be retrieved")]
+async fn multi_sc_exec_panics_on_a_failed_tx() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+
+    let mut steps = alice_call_steps(1);
+    interactor
+        .multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await;
+}
+
+#[tokio::test]
+async fn batch_failed_tx_is_checked_against_the_expectation() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().polling.set(Polling::Fail);
+
+    let mut steps = alice_call_steps(2);
+    steps[1].expect = Some(TxExpect::err(4, "str:insufficient funds"));
+    let outcomes = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap();
+
+    // no expectation: success expected
+    assert!(
+        matches!(&outcomes[0], Err(DispatchError::TxFailed(_))),
+        "{outcomes:?}"
+    );
+    assert!(steps[0].response.is_none());
+    assert!(outcomes[1].is_ok(), "{outcomes:?}");
+    assert!(steps[1].response.is_some());
 }

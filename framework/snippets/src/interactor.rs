@@ -14,6 +14,7 @@ mod tx_output_file;
 pub use explorer_url::ExplorerUrl;
 pub use interactor_base::*;
 pub use interactor_chain_simulator::*;
+pub(crate) use interactor_dispatch::check_tx_expect;
 pub use interactor_dispatch_settings::{
     TxDispatchSettings, TxOutputTarget, TxReport, TxSendSettings,
 };

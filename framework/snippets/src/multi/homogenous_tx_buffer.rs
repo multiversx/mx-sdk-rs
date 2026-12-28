@@ -9,7 +9,9 @@ use multiversx_sc_scenario::{
 };
 use multiversx_sdk::gateway::GatewayAsyncService;
 
-use crate::{InteractorBase, InteractorEnvExec, InteractorStep, StepBuffer};
+use crate::{
+    DispatchError, InteractorBase, InteractorEnvExec, InteractorResult, InteractorStep, StepBuffer,
+};
 
 pub struct HomogenousTxBuffer<'w, GatewayProxy, Step, RH>
 where
@@ -60,16 +62,40 @@ where
         self
     }
 
-    pub async fn run(mut self) -> Vec<<RH::ListReturns as NestedTupleFlatten>::Unpacked> {
+    /// Executes all the transactions, see [`InteractorBase::try_multi_sc_exec`].
+    ///
+    /// The outer error is for the batch as a whole (nothing was sent, or a broadcast failed).
+    /// Otherwise there is one result per transaction, in the order they were pushed.
+    pub async fn try_run(
+        mut self,
+    ) -> InteractorResult<
+        Vec<Result<<RH::ListReturns as NestedTupleFlatten>::Unpacked, DispatchError>>,
+    > {
         let mut step_buffer = StepBuffer::default();
         for step in &mut self.steps {
             step_buffer.refs.push(step.step.as_interactor_step());
         }
-        self.env.world.multi_sc_exec(step_buffer).await;
+        let outcomes = self.env.world.try_multi_sc_exec(step_buffer).await?;
 
-        self.steps
+        Ok(self
+            .steps
             .into_iter()
-            .map(|step| step.process_result())
+            .zip(outcomes)
+            .map(|(step, outcome)| outcome.map(|()| step.process_result()))
+            .collect())
+    }
+
+    /// Executes all the transactions.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the batch, or any of its transactions, fails. See [`Self::try_run`].
+    pub async fn run(self) -> Vec<<RH::ListReturns as NestedTupleFlatten>::Unpacked> {
+        self.try_run()
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
+            .into_iter()
+            .map(|result| result.unwrap_or_else(|err| panic!("{err}")))
             .collect()
     }
 }

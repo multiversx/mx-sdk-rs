@@ -240,6 +240,16 @@ where
                     )
                 })?;
         }
+        self.retrieve_tx_result(tx_hash).await
+    }
+
+    /// The transaction result, as retrieved from the network, without generating blocks first.
+    ///
+    /// A polling timeout is [`DispatchError::ResultTimeout`], see [`Self::wait_for_tx_result`].
+    pub(crate) async fn retrieve_tx_result(
+        &self,
+        tx_hash: String,
+    ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
         let (mut tx_on_network, return_code) =
             retrieve_tx_on_network(self.proxy(), tx_hash.clone())
                 .await
@@ -284,7 +294,7 @@ pub(crate) fn print_tx_results(tx_response: &multiversx_sc_scenario::scenario_mo
 /// - Tx failed while success was expected (the default): [`DispatchError::TxFailed`].
 /// - Any other mismatch, e.g. `ExpectError` but the tx succeeded:
 ///   [`ResultHandlerError::ExpectationMismatch`](crate::ResultHandlerError::ExpectationMismatch).
-fn check_tx_expect(
+pub(crate) fn check_tx_expect(
     expect: Option<&TxExpect>,
     tx_response: &TxResponse,
 ) -> Result<(), DispatchError> {
