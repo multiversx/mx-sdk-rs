@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::Path;
 
-use crate::sdk::wallet::Wallet;
+use crate::{FileError, sdk::wallet::Wallet};
 
 use super::ConnectionConfig;
 
@@ -32,32 +32,26 @@ impl InteractorConfig for ConnectionConfig {
 
 /// Deserializes a TOML config file into a value of type `C`.
 ///
-/// Before parsing, sets the config file's parent directory as the base for
-/// resolving relative [`WalletConfig`] paths (see [`WalletConfig::set_config_base_dir`]).
-/// The base directory is cleared after parsing.
-///
-/// # Panics
-///
-/// Panics if the file cannot be opened, read, or parsed as valid TOML for `C`.
-pub fn load_toml_config<C>(config_path: &PathBuf) -> C
+/// While parsing, relative wallet paths (PEM files, keystores) are resolved
+/// against the config file's directory.
+pub fn load_toml_config<C>(config_path: &Path) -> Result<C, FileError>
 where
     C: InteractorConfig + serde::de::DeserializeOwned,
 {
     use super::config_path::ConfigPath;
-    use std::io::Read;
+
+    let content = std::fs::read_to_string(config_path).map_err(|source| FileError::Read {
+        path: config_path.to_path_buf(),
+        source,
+    })?;
 
     let base_dir = config_path.parent().map(|p| p.to_path_buf());
     ConfigPath::set_config_base_dir(base_dir);
-
-    let mut file = std::fs::File::open(config_path)
-        .unwrap_or_else(|e| panic!("cannot open {}: {e}", config_path.display()));
-    let mut content = String::new();
-    file.read_to_string(&mut content)
-        .unwrap_or_else(|e| panic!("cannot read {}: {e}", config_path.display()));
-    let result = toml::from_str(&content)
-        .unwrap_or_else(|e| panic!("cannot parse {}: {e}", config_path.display()));
-
+    let result = toml::from_str(&content);
     ConfigPath::set_config_base_dir(None);
 
-    result
+    result.map_err(|source| FileError::Parse {
+        path: config_path.to_path_buf(),
+        source: Box::new(source),
+    })
 }

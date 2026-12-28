@@ -6,6 +6,7 @@ mod interactor_dispatch_error;
 mod interactor_dispatch_settings;
 mod interactor_dns;
 mod interactor_error;
+mod interactor_file_error;
 mod interactor_scenario;
 mod interactor_sender;
 mod interactor_signing_error;
@@ -22,6 +23,7 @@ pub use interactor_dispatch_settings::{
 };
 pub use interactor_dns::*;
 pub use interactor_error::InteractorError;
+pub use interactor_file_error::FileError;
 pub use interactor_sender::*;
 pub use interactor_signing_error::SigningError;
 pub use interactor_tx::*;

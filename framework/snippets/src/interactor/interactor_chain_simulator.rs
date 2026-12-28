@@ -7,7 +7,7 @@ use multiversx_sdk::gateway::{
     ChainSimulatorSetStateRequest, GatewayAsyncService, GatewayError, SetStateAccount,
 };
 
-use crate::InteractorBase;
+use crate::{InteractorBase, InteractorError};
 
 pub const ALL_ACTIVATIONS_EPOCH: u64 = 2;
 
@@ -71,11 +71,30 @@ where
     }
 
     /// Convenience method to wait enough blocks until all relevant activations are processed.
-    pub async fn generate_blocks_until_all_activations(&self) {
-        let _ = self
-            .generate_blocks_until_epoch(ALL_ACTIVATIONS_EPOCH)
+    pub async fn try_generate_blocks_until_all_activations(&self) -> Result<(), InteractorError> {
+        self.generate_blocks_until_epoch(ALL_ACTIVATIONS_EPOCH)
             .await
-            .expect("Failed to generate blocks until all activations");
+            .map_err(|err| {
+                InteractorError::gateway(
+                    format!(
+                        "generate blocks until epoch {ALL_ACTIVATIONS_EPOCH} (all activations)"
+                    ),
+                    err,
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Convenience method to wait enough blocks until all relevant activations are processed.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the blocks cannot be generated.
+    /// See [`Self::try_generate_blocks_until_all_activations`].
+    pub async fn generate_blocks_until_all_activations(&self) {
+        self.try_generate_blocks_until_all_activations()
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     pub async fn generate_blocks_until_tx_processed(
@@ -118,15 +137,20 @@ where
             .await
     }
 
-    pub async fn set_state_for_saved_accounts(&self) -> Result<String, GatewayError> {
+    /// Sets the state of the accounts saved in the set-state file
+    /// (see [`InteractorBase::retrieve_account`]) on the chain simulator.
+    ///
+    /// Fails if the file exists but cannot be read or parsed.
+    pub async fn set_state_for_saved_accounts(&self) -> Result<String, InteractorError> {
         if !self.use_chain_simulator {
             return Ok(String::from("no-simulator"));
         }
 
-        let accounts = self.get_accounts_from_file();
+        let accounts = self.get_accounts_from_file()?;
         self.proxy()
             .request(ChainSimulatorSetStateRequest::for_accounts(accounts))
             .await
+            .map_err(|err| InteractorError::gateway("set the state of the saved accounts", err))
     }
 
     /// The validator rewards an account has accumulated so far, as the protocol records

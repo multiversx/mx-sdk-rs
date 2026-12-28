@@ -2,7 +2,7 @@ use std::fmt;
 
 use multiversx_sdk::gateway::GatewayError;
 
-use super::{DispatchError, SigningError};
+use super::{DispatchError, FileError, SigningError};
 
 /// Everything that can go wrong when using the interactor framework.
 ///
@@ -32,6 +32,9 @@ pub enum InteractorError {
         action: String,
         error: GatewayError,
     },
+
+    /// Reading or writing a file: the config file, `state.toml`, the set-state file.
+    File(FileError),
 
     /// Anything that happens before a transaction or query can run:
     /// loading wallets and files, parsing arguments, connecting to the gateway.
@@ -64,6 +67,7 @@ impl fmt::Display for InteractorError {
             ),
             InteractorError::Query(err) => write!(f, "query failed: {err:#}"),
             InteractorError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
+            InteractorError::File(err) => err.fmt(f),
             InteractorError::Setup(err) => write!(f, "{err:#}"),
         }
     }
@@ -76,6 +80,7 @@ impl std::error::Error for InteractorError {
             InteractorError::Signing(err) => Some(err),
             InteractorError::ChainIdMismatch { .. } => None,
             InteractorError::Gateway { error, .. } => Some(error),
+            InteractorError::File(err) => Some(err),
             InteractorError::Query(err) | InteractorError::Setup(err) => Some(err.as_ref()),
         }
     }
@@ -90,5 +95,11 @@ impl From<DispatchError> for InteractorError {
 impl From<SigningError> for InteractorError {
     fn from(err: SigningError) -> Self {
         InteractorError::Signing(err)
+    }
+}
+
+impl From<FileError> for InteractorError {
+    fn from(err: FileError) -> Self {
+        InteractorError::File(err)
     }
 }

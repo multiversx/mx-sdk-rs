@@ -15,6 +15,7 @@ use multiversx_sc_snippets::{
 
 const TX_HASH: &str = "4c554d060e1b489d403759e445c4a4d80b0daa5a8eceafc7b9093eb8a7dd4b7a";
 const ACCOUNT_NONCE: u64 = 5;
+const UNREACHABLE: &str = "unreachable";
 
 /// How the mock answers the transaction status polling.
 #[derive(Clone, Copy)]
@@ -28,6 +29,8 @@ enum Polling {
 }
 
 struct MockGateway {
+    /// Created from the [`UNREACHABLE`] URI: every request fails.
+    unreachable: bool,
     account_nonce: Cell<u64>,
     polling: Cell<Polling>,
     fail_broadcast: Cell<bool>,
@@ -39,8 +42,9 @@ struct MockGateway {
 impl GatewayAsyncService for MockGateway {
     type Instant = ();
 
-    fn from_uri(_uri: &str) -> Self {
+    fn from_uri(uri: &str) -> Self {
         MockGateway {
+            unreachable: uri == UNREACHABLE,
             account_nonce: Cell::new(ACCOUNT_NONCE),
             polling: Cell::new(Polling::Outage),
             fail_broadcast: Cell::new(false),
@@ -55,6 +59,9 @@ impl GatewayAsyncService for MockGateway {
         G: GatewayRequest,
     {
         let endpoint = request.get_endpoint();
+        if self.unreachable {
+            return Err(GatewayError::transport("connection refused"));
+        }
         let json = match endpoint.as_str() {
             "network/config" => serde_json::json!({
                 "error": "", "code": "successful",
@@ -279,6 +286,26 @@ async fn nonce_retrieval_failure_is_a_gateway_error() {
         }
         other => panic!("expected a gateway error, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn connection_failure_is_a_gateway_error() {
+    let err = InteractorBase::<MockGateway>::empty()
+        .try_with_connection(UNREACHABLE)
+        .await
+        .err()
+        .unwrap();
+    match &err {
+        InteractorError::Gateway { action, error } => {
+            assert_eq!(action, "retrieve the network config from unreachable");
+            assert!(matches!(error, GatewayError::Transport(_)), "{error}");
+        }
+        other => panic!("expected a gateway error, got {other:?}"),
+    }
+    assert_eq!(
+        err.to_string(),
+        "failed to retrieve the network config from unreachable: could not reach the gateway: connection refused"
+    );
 }
 
 #[tokio::test]

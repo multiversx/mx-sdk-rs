@@ -91,8 +91,8 @@ pub(super) async fn create_interactor(
     tx: &TxArgs,
 ) -> Result<Interactor, InteractorError> {
     let mut interactor = Interactor::empty()
-        .with_connection(&gateway.proxy)
-        .await
+        .try_with_connection(&gateway.proxy)
+        .await?
         .use_chain_simulator_auto()
         .with_dispatch_settings(tx.dispatch_settings());
     interactor.override_next_tx_nonce = tx.nonce;
@@ -135,8 +135,8 @@ pub(super) async fn dispatch_loaded_tx(
     let mut interactor = Interactor::empty();
     if settings.send.is_some() {
         interactor = interactor
-            .with_connection(gateway_proxy)
-            .await
+            .try_with_connection(gateway_proxy)
+            .await?
             .use_chain_simulator_auto();
         interactor.validate_chain_id(&tx.chain_id)?;
     }
