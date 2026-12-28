@@ -2,7 +2,6 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 /// A file the interactor reads or writes could not be used:
 /// the config file, `state.toml`, the chain simulator set-state file.
-#[derive(Debug)]
 pub enum FileError {
     /// The file exists, or is expected to, but could not be read.
     Read { path: PathBuf, source: io::Error },
@@ -40,6 +39,13 @@ impl fmt::Display for FileError {
                 write!(f, "cannot write {}: {source}", path.display())
             }
         }
+    }
+}
+
+/// Same as `Display`, so that `unwrap()` and a `main` returning the error print the message.
+impl fmt::Debug for FileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 

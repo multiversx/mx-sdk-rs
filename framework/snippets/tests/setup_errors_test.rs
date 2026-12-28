@@ -81,6 +81,24 @@ async fn config_load_stops_at_the_file() {
     );
 }
 
+#[tokio::test]
+async fn debug_prints_the_message() {
+    let dir = temp_dir("debug");
+    let mut interactor = interactor_in(&dir);
+
+    let err = interactor
+        .load_config_toml::<ConnectionConfig>()
+        .await
+        .unwrap_err();
+    assert!(err.to_string().starts_with("cannot read "), "{err}");
+    assert_eq!(format!("{err:?}"), err.to_string());
+
+    let InteractorError::File(file_err) = err else {
+        panic!("expected a file error");
+    };
+    assert_eq!(format!("{file_err:?}"), file_err.to_string());
+}
+
 #[test]
 fn state_file() {
     let dir = temp_dir("state");

@@ -11,7 +11,6 @@ pub type InteractorResult<T> = Result<T, InteractorError>;
 ///
 /// Meant for callers that return errors instead of panicking, such as `sc-meta tx`.
 /// Dispatching a transaction has its own, more detailed error: [`DispatchError`].
-#[derive(Debug)]
 pub enum InteractorError {
     /// Building, writing, sending or awaiting a transaction.
     Dispatch(DispatchError),
@@ -73,6 +72,13 @@ impl fmt::Display for InteractorError {
             InteractorError::File(err) => err.fmt(f),
             InteractorError::Setup(err) => write!(f, "{err:#}"),
         }
+    }
+}
+
+/// Same as `Display`, so that `unwrap()` and a `main` returning the error print the message.
+impl fmt::Debug for InteractorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 

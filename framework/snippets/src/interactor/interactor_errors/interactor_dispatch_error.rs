@@ -3,14 +3,12 @@ use std::fmt;
 use multiversx_sc_scenario::scenario_model::{TxExpectMismatch, TxResponseStatus};
 use multiversx_sdk::{chain_core::types::GasResult, gateway::GatewayError};
 
-use super::TxOutputTarget;
-use crate::network_response::InvalidResponse;
+use crate::{TxOutputTarget, network_response::InvalidResponse};
 
 /// Everything that can prevent `dispatch()` from producing the handled result of a transaction.
 ///
 /// On-chain failures only end up here when no result handler took responsibility for them
 /// (e.g. `ReturnsHandledOrError` or `ExpectError`).
-#[derive(Debug)]
 pub enum DispatchError {
     /// The transaction was written and/or sent, but not executed, or its result was not awaited.
     ///
@@ -91,6 +89,13 @@ impl fmt::Display for DispatchError {
             DispatchError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
             DispatchError::Io(err) => write!(f, "failed to write transaction output: {err}"),
         }
+    }
+}
+
+/// Same as `Display`, so that `unwrap()` and a `main` returning the error print the message.
+impl fmt::Debug for DispatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
