@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::{FileError, sdk::wallet::Wallet};
+use crate::{FileError, WalletError, sdk::wallet::Wallet};
 
 use super::ConnectionConfig;
 
@@ -15,10 +15,13 @@ pub trait InteractorConfig {
 
     /// Returns the wallets to be registered with the interactor during setup.
     ///
+    /// Load them with [`WalletConfig::load`](crate::WalletConfig::load), so that a wallet
+    /// that cannot be loaded makes loading the config fail, with [`WalletError`].
+    ///
     /// Optional — defaults to no wallets. Additional wallets can always be
     /// registered manually on the interactor after construction.
-    fn register_wallets(&self) -> Vec<Wallet> {
-        Vec::new()
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        Ok(Vec::new())
     }
 }
 

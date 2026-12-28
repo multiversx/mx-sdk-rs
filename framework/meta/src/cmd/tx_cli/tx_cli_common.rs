@@ -17,11 +17,13 @@ use crate::cli::cli_args_sender::{self, SenderArgs};
 use crate::cli::cli_args_tx::{GatewayArgs, RelayerArgs, TxArgs};
 
 pub(super) fn load_wallet(sender: &SenderArgs) -> InteractorResult<Wallet> {
-    cli_args_sender::load_wallet(sender).map_err(InteractorError::Setup)
+    let config = cli_args_sender::sender_wallet_config(sender)
+        .ok_or_else(|| InteractorError::Setup(anyhow!(cli_args_sender::NO_SENDER_WALLET)))?;
+    Ok(config.load()?.clone())
 }
 
 pub(super) fn load_relayer_wallet(relayer_args: &RelayerArgs) -> InteractorResult<Option<Wallet>> {
-    cli_args_sender::load_relayer_wallet(relayer_args).map_err(InteractorError::Setup)
+    Ok(cli_args_sender::load_relayer_wallet(relayer_args)?)
 }
 
 /// Reads the contract code, for deploys and upgrades.

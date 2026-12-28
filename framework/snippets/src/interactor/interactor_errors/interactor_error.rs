@@ -2,7 +2,7 @@ use std::fmt;
 
 use multiversx_sdk::gateway::GatewayError;
 
-use super::{DispatchError, FileError, SigningError};
+use super::{DispatchError, FileError, SigningError, WalletError};
 
 /// Result of an interactor operation that can fail.
 pub type InteractorResult<T> = Result<T, InteractorError>;
@@ -38,8 +38,11 @@ pub enum InteractorError {
     /// Reading or writing a file: the config file, `state.toml`, the set-state file.
     File(FileError),
 
-    /// Anything that happens before a transaction or query can run:
-    /// loading wallets and files, parsing arguments, connecting to the gateway.
+    /// Loading a wallet: from the config, or from CLI arguments.
+    Wallet(WalletError),
+
+    /// Anything else that happens before a transaction or query can run,
+    /// such as parsing arguments.
     Setup(anyhow::Error),
 }
 
@@ -70,6 +73,7 @@ impl fmt::Display for InteractorError {
             InteractorError::Query(err) => write!(f, "query failed: {err:#}"),
             InteractorError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
             InteractorError::File(err) => err.fmt(f),
+            InteractorError::Wallet(err) => err.fmt(f),
             InteractorError::Setup(err) => write!(f, "{err:#}"),
         }
     }
@@ -90,6 +94,7 @@ impl std::error::Error for InteractorError {
             InteractorError::ChainIdMismatch { .. } => None,
             InteractorError::Gateway { error, .. } => Some(error),
             InteractorError::File(err) => Some(err),
+            InteractorError::Wallet(err) => Some(err),
             InteractorError::Query(err) | InteractorError::Setup(err) => Some(err.as_ref()),
         }
     }
@@ -110,5 +115,11 @@ impl From<SigningError> for InteractorError {
 impl From<FileError> for InteractorError {
     fn from(err: FileError) -> Self {
         InteractorError::File(err)
+    }
+}
+
+impl From<WalletError> for InteractorError {
+    fn from(err: WalletError) -> Self {
+        InteractorError::Wallet(err)
     }
 }

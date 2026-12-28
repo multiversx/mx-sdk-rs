@@ -1,20 +1,29 @@
 use anyhow::{Result, anyhow};
 use multiversx_chain_core::std::Bech32Address;
 use multiversx_sc_snippets::{
-    InteractorResult, imports::InteractorError, sdk::data::transaction::Transaction,
+    InteractorResult,
+    imports::InteractorError,
+    sdk::{data::transaction::Transaction, wallet::Wallet},
 };
 
-use super::tx_cli_common::{dispatch_loaded_tx, load_transaction_from_file};
-use crate::cli::cli_args_sender::{load_relayer_wallet, load_wallet};
+use super::tx_cli_common::{
+    dispatch_loaded_tx, load_relayer_wallet, load_transaction_from_file, load_wallet,
+};
 use crate::cli::cli_args_tx::SignArgs;
 
 pub async fn tx_sign(args: &SignArgs) -> InteractorResult<()> {
-    let tx = sign_loaded_tx(args).map_err(InteractorError::Setup)?;
+    let wallet = load_wallet(&args.sender)?;
+    let relayer_wallet = load_relayer_wallet(&args.relayer)?;
+    let tx =
+        sign_loaded_tx(args, &wallet, relayer_wallet.as_ref()).map_err(InteractorError::Setup)?;
     dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
 }
 
-fn sign_loaded_tx(args: &SignArgs) -> Result<Transaction> {
-    let wallet = load_wallet(&args.sender)?;
+fn sign_loaded_tx(
+    args: &SignArgs,
+    wallet: &Wallet,
+    relayer_wallet: Option<&Wallet>,
+) -> Result<Transaction> {
     let mut tx = load_transaction_from_file(&args.infile)?;
 
     // Validate that the wallet address matches the transaction sender.
@@ -41,7 +50,7 @@ fn sign_loaded_tx(args: &SignArgs) -> Result<Transaction> {
     tx.signature = Some(sig);
 
     // Optionally sign as relayer.
-    if let Some(relayer_w) = load_relayer_wallet(&args.relayer)? {
+    if let Some(relayer_w) = relayer_wallet {
         let relayer_addr = relayer_w.to_address().to_bech32_default();
         if let Some(tx_relayer) = &tx.relayer {
             if relayer_addr != *tx_relayer {

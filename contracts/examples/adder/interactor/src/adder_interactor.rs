@@ -28,16 +28,16 @@ impl InteractorConfig for Config {
         &self.connection
     }
 
-    fn register_wallets(&self) -> Vec<Wallet> {
-        let mut wallets = vec![self.owner.wallet().clone(), self.wallet.wallet().clone()];
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        let mut wallets = vec![self.owner.load()?.clone(), self.wallet.load()?.clone()];
         #[cfg(feature = "ledger")]
         if let Some(ledger_wallet) = &self.ledger_wallet {
-            wallets.push(ledger_wallet.wallet().clone());
+            wallets.push(ledger_wallet.load()?.clone());
         }
         if let Some(relayer) = &self.relayer {
-            wallets.push(relayer.wallet().clone());
+            wallets.push(relayer.load()?.clone());
         }
-        wallets
+        Ok(wallets)
     }
 }
 

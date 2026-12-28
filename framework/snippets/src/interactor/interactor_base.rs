@@ -233,9 +233,10 @@ where
 
     /// Loads an already-constructed config into this interactor.
     ///
-    /// This initializes connection details, registers wallets from
-    /// [`InteractorConfig::register_wallets`], and advances chain-simulator blocks
-    /// until activation epoch is reached.
+    /// This loads the wallets from [`InteractorConfig::register_wallets`], initializes
+    /// connection details, registers the wallets, and advances chain-simulator blocks
+    /// until activation epoch is reached. Wallets are loaded first, so a wallet that cannot
+    /// be loaded fails before anything is sent to the gateway.
     ///
     /// # Panics
     ///
@@ -245,8 +246,9 @@ where
         C: InteractorConfig,
     {
         self.assert_uninitialized_for_config_loading();
+        let wallets = config.register_wallets()?;
         self.try_apply_config_connection(config).await?;
-        for wallet in config.register_wallets() {
+        for wallet in wallets {
             self.try_register_wallet(wallet).await?;
         }
         self.try_generate_blocks_until_all_activations().await

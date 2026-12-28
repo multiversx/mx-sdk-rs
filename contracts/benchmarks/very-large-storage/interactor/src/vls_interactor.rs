@@ -17,8 +17,8 @@ impl InteractorConfig for Config {
         &self.connection
     }
 
-    fn register_wallets(&self) -> Vec<Wallet> {
-        vec![self.owner.wallet().clone()]
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        Ok(vec![self.owner.load()?.clone()])
     }
 }
 

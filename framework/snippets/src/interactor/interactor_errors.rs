@@ -9,9 +9,11 @@ mod interactor_error;
 mod interactor_file_error;
 mod interactor_invalid_response;
 mod interactor_signing_error;
+mod interactor_wallet_error;
 
 pub use interactor_dispatch_error::{DispatchError, InvalidTx, ResultHandlerError, TxInterrupted};
 pub use interactor_error::{InteractorError, InteractorResult};
 pub use interactor_file_error::FileError;
 pub use interactor_invalid_response::InvalidResponse;
 pub use interactor_signing_error::SigningError;
+pub use interactor_wallet_error::WalletError;

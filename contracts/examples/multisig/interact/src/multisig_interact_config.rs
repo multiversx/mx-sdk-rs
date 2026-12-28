@@ -23,7 +23,7 @@ impl InteractorConfig for Config {
         &self.connection
     }
 
-    fn register_wallets(&self) -> Vec<Wallet> {
-        self.board.iter().map(|w| w.wallet().clone()).collect()
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        self.board.iter().map(|w| w.load().cloned()).collect()
     }
 }

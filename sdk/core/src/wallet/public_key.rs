@@ -92,6 +92,6 @@ impl<'de> Deserialize<'de> for PublicKey {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        Ok(Self::from_hex_str(s.as_str()).unwrap())
+        Self::from_hex_str(s.as_str()).map_err(serde::de::Error::custom)
     }
 }

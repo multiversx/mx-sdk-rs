@@ -1,22 +1,24 @@
 use anyhow::{Result, anyhow};
 use multiversx_sc_snippets::{
-    InteractorResult, imports::InteractorError, sdk::data::transaction::Transaction,
+    InteractorResult,
+    imports::InteractorError,
+    sdk::{data::transaction::Transaction, wallet::Wallet},
 };
 
-use super::tx_cli_common::{dispatch_loaded_tx, load_transaction_from_file};
-use crate::cli::cli_args_sender::load_relayer_wallet;
+use super::tx_cli_common::{dispatch_loaded_tx, load_relayer_wallet, load_transaction_from_file};
 use crate::cli::cli_args_tx::RelayArgs;
 
 pub async fn tx_relay(args: &RelayArgs) -> InteractorResult<()> {
-    let tx = relay_loaded_tx(args).map_err(InteractorError::Setup)?;
+    let relayer_wallet = load_relayer_wallet(&args.relayer)?.ok_or_else(|| {
+        InteractorError::Setup(anyhow!(
+            "a relayer wallet is required: use --relayer-pem or --relayer-keyfile"
+        ))
+    })?;
+    let tx = relay_loaded_tx(args, &relayer_wallet).map_err(InteractorError::Setup)?;
     dispatch_loaded_tx(tx, &args.gateway.proxy, args.dispatch_settings()).await
 }
 
-fn relay_loaded_tx(args: &RelayArgs) -> Result<Transaction> {
-    let relayer_wallet = load_relayer_wallet(&args.relayer)?.ok_or_else(|| {
-        anyhow!("a relayer wallet is required: use --relayer-pem or --relayer-keyfile")
-    })?;
-
+fn relay_loaded_tx(args: &RelayArgs, relayer_wallet: &Wallet) -> Result<Transaction> {
     let mut tx = load_transaction_from_file(&args.infile)?;
 
     // Validate that the transaction has a relayer field set.
