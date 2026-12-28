@@ -18,7 +18,7 @@ impl ChainSimulatorSetStateOverwriteRequest {
 impl GatewayRequest for ChainSimulatorSetStateOverwriteRequest {
     type Payload = Vec<SetStateAccount>;
     type DecodedJson = SetStateResponse;
-    type Result = String;
+    type Result = ();
 
     fn get_payload(&self) -> Option<&Self::Payload> {
         Some(&self.accounts)
@@ -34,7 +34,7 @@ impl GatewayRequest for ChainSimulatorSetStateOverwriteRequest {
 
     fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
+            "successful" => Ok(()),
             _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }

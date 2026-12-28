@@ -47,7 +47,7 @@ impl ChainSimulatorGenerateBlocksRequest {
 impl GatewayRequest for ChainSimulatorGenerateBlocksRequest {
     type Payload = ();
     type DecodedJson = GenerateBlocksResponse;
-    type Result = String;
+    type Result = ();
 
     fn request_type(&self) -> GatewayRequestType {
         GatewayRequestType::Post
@@ -59,7 +59,7 @@ impl GatewayRequest for ChainSimulatorGenerateBlocksRequest {
 
     fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
+            "successful" => Ok(()),
             _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }

@@ -11,6 +11,16 @@ use crate::{InteractorBase, InteractorError, InteractorResult, InvalidResponse};
 
 pub const ALL_ACTIVATIONS_EPOCH: u64 = 2;
 
+/// What a chain simulator operation did, when it did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainSimulatorOutcome {
+    /// The chain simulator performed the operation.
+    Done,
+
+    /// The interactor is not connected to a chain simulator, so nothing was done.
+    NoSimulator,
+}
+
 /// Storage key under which the protocol accumulates the validator rewards an account has
 /// received. `core.ProtectedKeyPrefix + "reward"` on the protocol side.
 ///
@@ -25,42 +35,56 @@ where
     GatewayProxy: GatewayAsyncService,
 {
     /// Send funds to a user account on the chain simulator. The amount is fixed to 100 EGLD.
-    pub async fn send_user_funds(&self, receiver: &Bech32Address) -> InteractorResult<String> {
+    pub async fn send_user_funds(
+        &self,
+        receiver: &Bech32Address,
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         self.proxy()
             .request(ChainSimulatorSendFundsRequest::to_address(receiver))
             .await
-            .map_err(|err| InteractorError::gateway(format!("send funds to {receiver}"), err))
+            .map_err(|err| InteractorError::gateway(format!("send funds to {receiver}"), err))?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
-    pub async fn generate_blocks(&self, num_blocks: u64) -> InteractorResult<String> {
+    pub async fn generate_blocks(
+        &self,
+        num_blocks: u64,
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         self.proxy()
             .request(ChainSimulatorGenerateBlocksRequest::num_blocks(num_blocks))
             .await
-            .map_err(|err| InteractorError::gateway(format!("generate {num_blocks} blocks"), err))
+            .map_err(|err| {
+                InteractorError::gateway(format!("generate {num_blocks} blocks"), err)
+            })?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
-    pub async fn add_key(&self, key: Vec<u8>) -> InteractorResult<String> {
+    pub async fn add_key(&self, key: Vec<u8>) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         self.proxy()
             .request(ChainSimulatorAddKeysRequest::with_keys(vec![key]))
             .await
-            .map_err(|err| InteractorError::gateway("add a validator key", err))
+            .map_err(|err| InteractorError::gateway("add a validator key", err))?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
-    pub async fn generate_blocks_until_epoch(&self, epoch_number: u64) -> InteractorResult<String> {
+    pub async fn generate_blocks_until_epoch(
+        &self,
+        epoch_number: u64,
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         self.proxy()
@@ -70,7 +94,8 @@ where
             .await
             .map_err(|err| {
                 InteractorError::gateway(format!("generate blocks until epoch {epoch_number}"), err)
-            })
+            })?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
     /// Convenience method to wait enough blocks until all relevant activations are processed.
@@ -95,9 +120,9 @@ where
     pub async fn generate_blocks_until_tx_processed(
         &self,
         tx_hash: &str,
-    ) -> InteractorResult<String> {
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         self.proxy()
@@ -110,12 +135,16 @@ where
                     format!("generate blocks until transaction {tx_hash} is processed"),
                     err,
                 )
-            })
+            })?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
-    pub async fn set_state(&self, accounts: Vec<SetStateAccount>) -> InteractorResult<String> {
+    pub async fn set_state(
+        &self,
+        accounts: Vec<SetStateAccount>,
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         let num_accounts = accounts.len();
@@ -124,15 +153,16 @@ where
             .await
             .map_err(|err| {
                 InteractorError::gateway(format!("set the state of {num_accounts} account(s)"), err)
-            })
+            })?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
     pub async fn set_state_overwrite(
         &self,
         accounts: Vec<SetStateAccount>,
-    ) -> InteractorResult<String> {
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         let num_accounts = accounts.len();
@@ -146,23 +176,25 @@ where
                     format!("overwrite the state of {num_accounts} account(s)"),
                     err,
                 )
-            })
+            })?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
     /// Sets the state of the accounts saved in the set-state file
     /// (see [`InteractorBase::retrieve_account`]) on the chain simulator.
     ///
     /// Fails if the file exists but cannot be read or parsed.
-    pub async fn set_state_for_saved_accounts(&self) -> InteractorResult<String> {
+    pub async fn set_state_for_saved_accounts(&self) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         let accounts = self.get_accounts_from_file()?;
         self.proxy()
             .request(ChainSimulatorSetStateRequest::for_accounts(accounts))
             .await
-            .map_err(|err| InteractorError::gateway("set the state of the saved accounts", err))
+            .map_err(|err| InteractorError::gateway("set the state of the saved accounts", err))?;
+        Ok(ChainSimulatorOutcome::Done)
     }
 
     /// The validator rewards an account has accumulated so far, as the protocol records
@@ -212,9 +244,9 @@ where
         &mut self,
         address: &Bech32Address,
         amount: &RustBigUint,
-    ) -> InteractorResult<String> {
+    ) -> InteractorResult<ChainSimulatorOutcome> {
         if !self.use_chain_simulator {
-            return Ok(String::from("no-simulator"));
+            return Ok(ChainSimulatorOutcome::NoSimulator);
         }
 
         let account = self.try_get_account(address.as_address()).await?;

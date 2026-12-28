@@ -3,8 +3,8 @@
 use std::cell::{Cell, RefCell};
 
 use multiversx_sc_snippets::{
-    DispatchError, InteractorBase, InteractorError, InteractorResult, SigningError,
-    TxDispatchSettings, TxSendSettings,
+    ChainSimulatorOutcome, DispatchError, InteractorBase, InteractorError, InteractorResult,
+    SigningError, TxDispatchSettings, TxSendSettings,
     sdk::{
         data::transaction::Transaction,
         gateway::{GatewayAsyncService, GatewayError, GatewayRequest},
@@ -514,6 +514,11 @@ fn alice_bech32() -> multiversx_sc_snippets::imports::Bech32Address {
 #[tokio::test]
 async fn simulator_failure_is_a_gateway_error() {
     let interactor = mock_simulator().await;
+    assert_eq!(
+        interactor.generate_blocks(3).await.unwrap(),
+        ChainSimulatorOutcome::Done
+    );
+
     interactor.proxy().fail_simulator.set(true);
 
     let err = interactor.generate_blocks(3).await.unwrap_err();
@@ -533,7 +538,10 @@ async fn simulator_failure_is_a_gateway_error() {
 async fn simulator_helpers_skip_without_simulator() {
     let interactor = mock_interactor().await;
     interactor.proxy().fail_simulator.set(true);
-    assert_eq!(interactor.generate_blocks(3).await.unwrap(), "no-simulator");
+    assert_eq!(
+        interactor.generate_blocks(3).await.unwrap(),
+        ChainSimulatorOutcome::NoSimulator
+    );
 }
 
 const REWARD_KEY_HEX: &str = "454c524f4e44726577617264"; // hex("ELRONDreward")

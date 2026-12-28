@@ -102,5 +102,5 @@ async fn inject_validator_reward_without_simulator_test() {
         .inject_validator_reward(&address, &RustBigUint::from(ONE_EGLD))
         .await;
 
-    assert_eq!(response.unwrap(), "no-simulator");
+    assert_eq!(response.unwrap(), ChainSimulatorOutcome::NoSimulator);
 }

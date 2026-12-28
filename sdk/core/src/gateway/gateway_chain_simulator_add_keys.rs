@@ -28,7 +28,7 @@ impl ChainSimulatorAddKeysRequest {
 impl GatewayRequest for ChainSimulatorAddKeysRequest {
     type Payload = HashMap<&'static str, Vec<String>>;
     type DecodedJson = GenerateBlocksResponse;
-    type Result = String;
+    type Result = ();
 
     fn request_type(&self) -> GatewayRequestType {
         GatewayRequestType::Post
@@ -44,7 +44,7 @@ impl GatewayRequest for ChainSimulatorAddKeysRequest {
 
     fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
+            "successful" => Ok(()),
             _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
