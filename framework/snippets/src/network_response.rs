@@ -1,10 +1,9 @@
-mod invalid_response;
-
-pub use invalid_response::InvalidResponse;
-
-use crate::sdk::{
-    chain_core::std::base64_decode,
-    data::transaction::{ApiLogs, ApiSmartContractResult, ApiTransactionResult, Events},
+use crate::{
+    InvalidResponse,
+    sdk::{
+        chain_core::std::base64_decode,
+        data::transaction::{ApiLogs, ApiSmartContractResult, ApiTransactionResult, Events},
+    },
 };
 use multiversx_sc_scenario::{
     imports::{Address, ESDTSystemSCAddress, ReturnCode},

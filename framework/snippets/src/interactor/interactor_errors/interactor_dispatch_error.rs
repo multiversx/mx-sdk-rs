@@ -3,7 +3,8 @@ use std::fmt;
 use multiversx_sc_scenario::scenario_model::{TxExpectMismatch, TxResponseStatus};
 use multiversx_sdk::{chain_core::types::GasResult, gateway::GatewayError};
 
-use crate::{TxOutputTarget, network_response::InvalidResponse};
+use super::InvalidResponse;
+use crate::TxOutputTarget;
 
 /// Everything that can prevent `dispatch()` from producing the handled result of a transaction.
 ///
