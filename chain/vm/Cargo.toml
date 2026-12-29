@@ -50,4 +50,6 @@ optional = true
 
 [dependencies.multiversx-bls]
 version = "0.2.1"
+git = "https://github.com/multiversx/mx-bls-rs"
+rev = "e2874fc9a0bc6ea3a73111d1ded4507dafee9139"
 optional = true

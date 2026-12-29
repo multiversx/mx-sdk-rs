@@ -62,6 +62,9 @@ And crate group being released requires all crate groups downstream to be releas
 	- `ManagedDecimal` and `ManagedDecimalSigned` cmp bugfix;
 	- `u128` TopEncode/TopDecode bugfix;
 	- `sc-meta scen-blackbox` and `sc-meta test-gen`: text from scenario files, ABIs and file names is now escaped or sanitized in the generated Rust code, preventing code injection;
+- Rust VM, `bls` feature:
+	- Upgraded `multiversx-bls` to the audited version, which bundles the same BLS library version as the node (`bls-go-binary` v1.37.0). On x86_64 Linux and Windows, linking now needs the `libstdc++` of GCC 11 or newer;
+	- BLS input checks now come from `multiversx-bls`, where they are tested against `mx-chain-crypto-go`. Removed the unused `G2_STR` constant;
 
 
 ### [sc 0.66.3] - 2026-11-09
