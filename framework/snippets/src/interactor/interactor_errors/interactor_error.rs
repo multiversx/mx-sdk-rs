@@ -61,6 +61,14 @@ impl InteractorError {
         }
     }
 
+    /// A [`InteractorError::Setup`] error with just a message, e.g. for a missing configuration entry.
+    pub fn setup<M>(message: M) -> Self
+    where
+        M: fmt::Display + fmt::Debug + Send + Sync + 'static,
+    {
+        InteractorError::Setup(anyhow::Error::msg(message))
+    }
+
     /// True if the transaction was written and/or sent as requested, but not executed
     /// (see [`DispatchError::Interrupted`]).
     pub fn is_interrupted(&self) -> bool {
