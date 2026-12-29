@@ -6,7 +6,7 @@ use crate::interactor::check_tx_expect;
 use crate::sdk::data::transaction::Transaction;
 use crate::sdk::gateway::GatewayAsyncService;
 use crate::{
-    DispatchError, InteractorBase, InteractorError, InteractorResult, StepBuffer,
+    DispatchError, InteractorBase, InteractorError, InteractorResult, StepBuffer, TxBatchResults,
     TxDispatchSettings, TxOutputTarget, TxSendSettings, network_response,
 };
 
@@ -25,10 +25,11 @@ where
     /// its response could not be retrieved or decoded, or it did not meet its step's expectation
     /// (by default: success), like a single transaction ([`DispatchError::TxFailed`]).
     /// The response is saved in the step only if it meets the expectation.
+    /// [`TxBatchResults::combine`] turns the per-transaction results into one error.
     pub async fn try_multi_sc_exec(
         &mut self,
         mut buffer: StepBuffer<'_>,
-    ) -> InteractorResult<Vec<Result<(), DispatchError>>> {
+    ) -> InteractorResult<TxBatchResults<()>> {
         check_batch_dispatch_settings(&self.dispatch_settings)?;
 
         for step in buffer.refs.iter_mut() {
@@ -47,22 +48,20 @@ where
             .zip(results)
             .map(|(step, result)| self.apply_tx_result(step, result))
             .collect();
-        Ok(outcomes)
+        Ok(TxBatchResults::new(outcomes))
     }
 
     /// Broadcasts all transactions in the buffer and waits for their results.
     ///
     /// # Panics
     ///
-    /// Panics if the batch, or any of its transactions, fails. See [`Self::try_multi_sc_exec`].
+    /// Panics if the batch, or any of its transactions, fails; the message lists all the failed
+    /// transactions. See [`Self::try_multi_sc_exec`].
     pub async fn multi_sc_exec(&mut self, buffer: StepBuffer<'_>) {
-        let outcomes = self
-            .try_multi_sc_exec(buffer)
+        self.try_multi_sc_exec(buffer)
             .await
+            .and_then(|results| Ok(results.combine()?))
             .unwrap_or_else(|err| panic!("{err}"));
-        for outcome in outcomes {
-            outcome.unwrap_or_else(|err| panic!("{err}"));
-        }
     }
 
     /// Checks the response against the step expectation, then saves it in the step and runs the

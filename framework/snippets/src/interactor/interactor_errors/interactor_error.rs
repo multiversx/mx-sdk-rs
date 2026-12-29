@@ -2,7 +2,7 @@ use std::fmt;
 
 use multiversx_sdk::gateway::GatewayError;
 
-use super::{DispatchError, FileError, InvalidResponse, SigningError, WalletError};
+use super::{BatchError, DispatchError, FileError, InvalidResponse, SigningError, WalletError};
 
 /// Result of an interactor operation that can fail.
 pub type InteractorResult<T> = Result<T, InteractorError>;
@@ -14,6 +14,9 @@ pub type InteractorResult<T> = Result<T, InteractorError>;
 pub enum InteractorError {
     /// Building, writing, sending or awaiting a transaction.
     Dispatch(DispatchError),
+
+    /// Some transactions of a batch failed, after it was sent.
+    Batch(BatchError),
 
     /// Signing a transaction: the sender's wallet is not registered, or a wallet could not sign.
     Signing(SigningError),
@@ -69,6 +72,7 @@ impl fmt::Display for InteractorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InteractorError::Dispatch(err) => err.fmt(f),
+            InteractorError::Batch(err) => err.fmt(f),
             InteractorError::Signing(err) => err.fmt(f),
             InteractorError::ChainIdMismatch { given, gateway } => write!(
                 f,
@@ -97,6 +101,7 @@ impl std::error::Error for InteractorError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             InteractorError::Dispatch(err) => Some(err),
+            InteractorError::Batch(err) => Some(err),
             InteractorError::Signing(err) => Some(err),
             InteractorError::ChainIdMismatch { .. } => None,
             InteractorError::Gateway { error, .. } => Some(error),
@@ -135,5 +140,11 @@ impl From<WalletError> for InteractorError {
 impl From<InvalidResponse> for InteractorError {
     fn from(err: InvalidResponse) -> Self {
         InteractorError::InvalidResponse(err)
+    }
+}
+
+impl From<BatchError> for InteractorError {
+    fn from(err: BatchError) -> Self {
+        InteractorError::Batch(err)
     }
 }

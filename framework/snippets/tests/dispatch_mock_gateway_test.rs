@@ -802,3 +802,32 @@ async fn batch_failed_tx_is_checked_against_the_expectation() {
     assert!(outcomes[1].is_ok(), "{outcomes:?}");
     assert!(steps[1].response.is_some());
 }
+
+#[tokio::test]
+async fn batch_failures_combined_into_one_error() {
+    let mut interactor = mock_interactor().await;
+    interactor.register_wallet(alice_wallet()).await;
+    interactor.proxy().polling.set(Polling::Fail);
+
+    let mut steps = alice_call_steps(3);
+    steps[1].expect = Some(TxExpect::err(4, "str:insufficient funds"));
+    let err = interactor
+        .try_multi_sc_exec(StepBuffer::from_sc_call_vec(&mut steps))
+        .await
+        .unwrap()
+        .combine()
+        .unwrap_err();
+
+    assert_eq!(err.total, 3);
+    let failed: Vec<usize> = err.failures.iter().map(|(index, _)| *index).collect();
+    assert_eq!(failed, vec![0, 2]);
+    let message = err.to_string();
+    assert!(
+        message.starts_with("2 of 3 transactions in the batch failed\n  transaction 1: "),
+        "{message}"
+    );
+    assert!(message.contains("\n  transaction 3: "), "{message}");
+
+    let err: InteractorError = err.into();
+    assert!(matches!(err, InteractorError::Batch(_)), "{err}");
+}
