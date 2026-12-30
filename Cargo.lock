@@ -3506,7 +3506,6 @@ dependencies = [
  "ledger-apdu",
  "ledger-transport-hid",
  "multiversx-chain-core",
- "multiversx-sdk",
  "pbkdf2",
  "scrypt",
  "serde",

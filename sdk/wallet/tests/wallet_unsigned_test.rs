@@ -1,7 +1,4 @@
-use multiversx_sdk::{
-    chain_core::std::{Bech32Address, Bech32Hrp},
-    data::transaction::{Transaction, TransactionVersion},
-};
+use multiversx_chain_core::std::{Bech32Address, Bech32Hrp};
 use multiversx_sdk_wallet::{Signer, Wallet, WalletSource, test_wallets};
 
 const ALICE: &str = "erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th";
@@ -10,23 +7,8 @@ fn unsigned_alice() -> Wallet {
     Bech32Address::from_bech32_str(ALICE).into()
 }
 
-fn tx_from(sender: &Wallet) -> Transaction {
-    Transaction {
-        nonce: 7,
-        value: "0".to_owned(),
-        receiver: sender.to_bech32(),
-        sender: sender.to_bech32(),
-        gas_price: 1_000_000_000,
-        gas_limit: 50_000,
-        data: None,
-        signature: None,
-        chain_id: "D".to_owned(),
-        version: TransactionVersion::V2,
-        options: None,
-        relayer: None,
-        relayer_signature: None,
-    }
-}
+/// Stands in for a transaction's signing bytes.
+const TX_BYTES: &[u8] = br#"{"nonce":7,"value":"0"}"#;
 
 #[test]
 fn unsigned_wallet_keeps_address_and_hrp() {
@@ -67,10 +49,11 @@ fn unsigned_wallet_cannot_sign() {
 #[test]
 fn unsigned_wallet_signs_tx_with_zeros() {
     let wallet = unsigned_alice();
-    let signature = wallet.sign_tx(&tx_from(&wallet)).unwrap();
+    let signature = wallet.sign_tx_bytes(TX_BYTES, false).unwrap();
 
     assert!(signature.is_zero());
     assert_eq!(signature.to_hex(), "0".repeat(128));
+    assert!(wallet.sign_tx_bytes(TX_BYTES, true).unwrap().is_zero());
 }
 
 #[test]
@@ -86,5 +69,6 @@ fn real_signatures_are_not_zero() {
     let alice = test_wallets::alice();
 
     assert!(!alice.sign_bytes(b"hello multiversx").unwrap().is_zero());
-    assert!(!alice.sign_tx(&tx_from(&alice)).unwrap().is_zero());
+    assert!(!alice.sign_tx_bytes(TX_BYTES, false).unwrap().is_zero());
+    assert!(!alice.sign_tx_bytes(TX_BYTES, true).unwrap().is_zero());
 }

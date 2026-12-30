@@ -6,8 +6,6 @@ use multiversx_chain_core::{
     std::{Bech32Address, Bech32Hrp, crypto},
     types::{Address, tx_model::TxSignature},
 };
-use multiversx_sdk::data::transaction::Transaction;
-use serde_json::json;
 
 use crate::{Mnemonic, PrivateKey, PublicKey, Signer, WalletPem, WalletSignature, WalletSource};
 
@@ -45,7 +43,7 @@ impl Wallet {
 
     /// Creates a wallet that knows its address, but has no way of signing.
     ///
-    /// [`Wallet::sign_tx`] and [`Wallet::sign_bytes`] then return an all-zero
+    /// [`Wallet::sign_tx_bytes`] and [`Wallet::sign_bytes`] then return an all-zero
     /// signature. Only usable on networks that accept any signature, such as
     /// shadow forks and chain simulators configured to skip signature
     /// verification.
@@ -173,27 +171,30 @@ impl Wallet {
         self.public_key().map(|pk| pk.to_hex())
     }
 
-    /// Signs a transaction.
+    /// Signs a transaction, given its signing bytes.
+    ///
+    /// `tx_bytes` are the transaction's signing bytes and `sign_with_hash` its
+    /// sign-with-hash option: `Transaction::signing_bytes` and
+    /// `Transaction::should_sign_with_hash` in `multiversx-sdk`. With
+    /// `sign_with_hash`, the signature is over the keccak256 of the bytes.
     ///
     /// For `PrivateKey` wallets the signing is local and infallible (barring
     /// bugs). For `Ledger` wallets the device must be connected and the user
-    /// must confirm on-screen; errors are returned as `Err`. For `None`
-    /// signers the result is an all-zero signature.
-    pub fn sign_tx(&self, unsign_tx: &Transaction) -> Result<TxSignature> {
-        let mut unsign_tx = unsign_tx.clone();
-        unsign_tx.signature = None;
-        unsign_tx.relayer_signature = None;
-
+    /// must confirm on-screen; errors are returned as `Err`. Ledger only signs
+    /// with `sign_with_hash`. For `None` signers the result is an all-zero
+    /// signature.
+    pub fn sign_tx_bytes(&self, tx_bytes: &[u8], sign_with_hash: bool) -> Result<TxSignature> {
         match &self.signer {
             Signer::PrivateKey(pk) => {
-                let mut tx_bytes = json!(unsign_tx).to_string().into_bytes();
-                if unsign_tx.should_sign_with_hash() {
-                    tx_bytes = crypto::keccak256(&tx_bytes).to_vec();
-                }
-                Ok(pk.sign(tx_bytes).into())
+                let signature = if sign_with_hash {
+                    pk.sign(crypto::keccak256(tx_bytes))
+                } else {
+                    pk.sign(tx_bytes)
+                };
+                Ok(signature.into())
             }
             Signer::Ledger { address_index } => {
-                ledger_sign_tx(*address_index, &unsign_tx).map(TxSignature::from)
+                ledger_sign_tx(*address_index, tx_bytes, sign_with_hash).map(TxSignature::from)
             }
             Signer::None => Ok(TxSignature::zero()),
         }
@@ -227,30 +228,37 @@ impl Wallet {
 }
 
 #[cfg(feature = "ledger")]
-fn ledger_sign_tx(address_index: u32, tx: &Transaction) -> Result<WalletSignature> {
+fn ledger_sign_tx(
+    address_index: u32,
+    tx_bytes: &[u8],
+    sign_with_hash: bool,
+) -> Result<WalletSignature> {
     use crate::ledger::LedgerApp;
     use anyhow::Context as _;
 
-    if !tx.should_sign_with_hash() {
+    if !sign_with_hash {
         return Err(anyhow!(
             "Ledger signing requires hash-based options: \
              set version to V2 and options to SIGN_WITH_HASH"
         ));
     }
 
-    let tx_bytes = json!(tx).to_string().into_bytes();
     let mut app = LedgerApp::new()
         .context("failed to open Ledger device — check that it is plugged in, unlocked, and the MultiversX app is open")?;
     app.set_address(address_index)
         .with_context(|| format!("failed to set Ledger address index {address_index}"))?;
     let sig_bytes = app
-        .sign_transaction(&tx_bytes)
+        .sign_transaction(tx_bytes)
         .context("Ledger rejected the transaction — confirm it on the device screen or check that the transaction is valid")?;
     Ok(WalletSignature::from_bytes(sig_bytes))
 }
 
 #[cfg(not(feature = "ledger"))]
-fn ledger_sign_tx(_address_index: u32, _tx: &Transaction) -> Result<WalletSignature> {
+fn ledger_sign_tx(
+    _address_index: u32,
+    _tx_bytes: &[u8],
+    _sign_with_hash: bool,
+) -> Result<WalletSignature> {
     Err(anyhow!(
         "Ledger signing is not available; recompile with the `ledger` feature enabled"
     ))

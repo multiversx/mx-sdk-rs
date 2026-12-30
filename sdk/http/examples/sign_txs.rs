@@ -33,7 +33,10 @@ async fn main() -> anyhow::Result<()> {
 
     let mut txs: Vec<Transaction> = vec![];
 
-    let signature = wallet.sign_tx(&unsign_tx)?;
+    let signature = wallet.sign_tx_bytes(
+        &unsign_tx.signing_bytes(),
+        unsign_tx.should_sign_with_hash(),
+    )?;
     unsign_tx.signature = Some(signature);
     txs.push(unsign_tx.clone());
 
@@ -41,7 +44,10 @@ async fn main() -> anyhow::Result<()> {
     unsign_tx.options = Some(TransactionOptions::SIGN_WITH_HASH);
     unsign_tx.nonce += 1;
 
-    let signature = wallet.sign_tx(&unsign_tx)?;
+    let signature = wallet.sign_tx_bytes(
+        &unsign_tx.signing_bytes(),
+        unsign_tx.should_sign_with_hash(),
+    )?;
     unsign_tx.signature = Some(signature);
     txs.push(unsign_tx.clone());
 

@@ -8,6 +8,7 @@ pub mod config;
 mod interactor;
 mod multi;
 pub mod network_response;
+mod sign_transaction;
 mod validator;
 
 pub use config::*;
@@ -21,6 +22,7 @@ pub use multiversx_sc_scenario::{self, multiversx_sc};
 pub use multiversx_sdk as sdk_core;
 pub use multiversx_sdk as sdk;
 pub use multiversx_sdk_wallet as wallet;
+pub use sign_transaction::sign_transaction;
 pub use validator::Validator;
 
 /// Imports normally needed in interactors, grouped together.

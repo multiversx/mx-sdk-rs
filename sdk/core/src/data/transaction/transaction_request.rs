@@ -33,6 +33,18 @@ pub struct Transaction {
 }
 
 impl Transaction {
+    /// The bytes a wallet signs: the transaction serialized to JSON, without
+    /// `signature` and `relayerSignature`.
+    ///
+    /// When [`should_sign_with_hash`](Self::should_sign_with_hash) is `true`,
+    /// the signature is over the keccak256 of these bytes instead.
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        let mut tx = self.clone();
+        tx.signature = None;
+        tx.relayer_signature = None;
+        serde_json::to_vec(&tx).expect("a transaction always serializes to JSON")
+    }
+
     pub fn should_sign_with_hash(&self) -> bool {
         if !self.version.supports_options() {
             return false;

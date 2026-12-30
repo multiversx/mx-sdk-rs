@@ -31,7 +31,10 @@ async fn main() -> anyhow::Result<()> {
         relayer_signature: None,
     };
 
-    let signature = wallet.sign_tx(&unsign_tx)?;
+    let signature = wallet.sign_tx_bytes(
+        &unsign_tx.signing_bytes(),
+        unsign_tx.should_sign_with_hash(),
+    )?;
     unsign_tx.signature = Some(signature);
     let tx_hash = blockchain.send_transaction(&unsign_tx).await?;
 
