@@ -1,26 +1,28 @@
 use delegation_sc_interact::DelegateCallsInteract;
 use governance_sc_interact::{Config, GovernanceCallsInteract};
-use multiversx_sc_snippets::imports::{BLSSignature, Validator};
+use multiversx_sc_snippets::imports::{
+    BLSSignature, DispatchError, InteractorError, InteractorResult, Validator,
+};
 
 #[tokio::test]
 #[ignore = "configurable chain-simulator is not available in CI"]
-async fn cs_governance_run_tests() {
+async fn cs_governance_run_tests() -> InteractorResult<()> {
     let mut governance_interactor =
-        GovernanceCallsInteract::new(Config::chain_simulator_config()).await;
+        GovernanceCallsInteract::new(Config::chain_simulator_config()).await?;
     governance_interactor
         .set_state(&governance_interactor.owner.to_address())
-        .await;
+        .await?;
     governance_interactor
         .set_state(&governance_interactor.user1.to_address())
-        .await;
+        .await?;
     governance_interactor
         .set_state(&governance_interactor.delegator.to_address())
-        .await;
+        .await?;
 
     let _ = governance_interactor
         .interactor
         .generate_blocks_until_epoch(8)
-        .await;
+        .await?;
 
     governance_interactor
         .proposal(
@@ -29,47 +31,45 @@ async fn cs_governance_run_tests() {
             9,
             11,
         )
-        .await;
+        .await?;
 
-    governance_interactor.view_config().await;
-    governance_interactor.view_proposal(1).await;
+    governance_interactor.view_config().await?;
+    governance_interactor.view_proposal(1).await?;
 
     let mut delegation_interactor =
-        DelegateCallsInteract::new(delegation_sc_interact::Config::chain_simulator_config()).await;
+        DelegateCallsInteract::new(delegation_sc_interact::Config::chain_simulator_config())
+            .await?;
     let validator_1 =
         Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey1.pem")
-            .expect("unable to load validator key");
+            .map_err(InteractorError::Setup)?;
     let validator_2 =
         Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey2.pem")
-            .expect("unable to load validator key");
+            .map_err(InteractorError::Setup)?;
     let validator_3 =
-        Validator::from_pem_file("./validatorKey3.pem").expect("unable to load validator key");
+        Validator::from_pem_file("./validatorKey3.pem").map_err(InteractorError::Setup)?;
 
     let _ = delegation_interactor
         .interactor
         .add_key(validator_1.private_key.clone())
-        .await
-        .unwrap();
+        .await?;
     let _ = delegation_interactor
         .interactor
         .add_key(validator_2.private_key.clone())
-        .await
-        .unwrap();
+        .await?;
     let _ = delegation_interactor
         .interactor
         .add_key(validator_3.private_key.clone())
-        .await
-        .unwrap();
+        .await?;
 
     delegation_interactor
         .set_state(&delegation_interactor.owner.to_address())
-        .await;
+        .await?;
     delegation_interactor
         .set_state(&delegation_interactor.delegator1.to_address())
-        .await;
+        .await?;
     delegation_interactor
         .set_state(&delegation_interactor.delegator2.to_address())
-        .await;
+        .await?;
 
     governance_interactor
         .stake(
@@ -78,7 +78,7 @@ async fn cs_governance_run_tests() {
             vec![(validator_1.public_key, BLSSignature::dummy("signed1"))],
             30_000_000_000_000_000_000_000u128,
         )
-        .await;
+        .await?;
 
     governance_interactor
         .stake(
@@ -87,51 +87,59 @@ async fn cs_governance_run_tests() {
             vec![(validator_2.public_key, BLSSignature::dummy("signed2"))],
             40_000_000_000_000_000_000_000u128,
         )
-        .await;
+        .await?;
 
     delegation_interactor
         .set_state(&delegation_interactor.owner.to_address())
-        .await;
+        .await?;
 
     delegation_interactor
         .create_new_delegation_contract(0u128, 0u64, 40_000_000_000_000_000_000_000_u128)
-        .await;
+        .await?;
 
     delegation_interactor
         .add_nodes(vec![(
             validator_3.public_key,
             BLSSignature::dummy("signed3"),
         )])
-        .await;
+        .await?;
 
     delegation_interactor
         .stake_nodes(vec![validator_3.public_key])
-        .await;
+        .await?;
 
-    governance_interactor
+    let err = governance_interactor
         .delegate_vote(
             &governance_interactor.delegator.clone(),
             1,
             "yes",
             &governance_interactor.user2.clone(),
             40000,
-            Some("user error"),
         )
-        .await;
+        .await
+        .expect_err("delegate vote should fail");
+    match err {
+        InteractorError::Dispatch(DispatchError::TxFailed(status)) => {
+            assert_eq!(status.message, "user error");
+        }
+        other => panic!("unexpected error: {other}"),
+    }
 
     delegation_interactor
         .delegate(
             &delegation_interactor.delegator1.clone(),
             50_000_000_000_000_000_000_000u128,
         )
-        .await;
+        .await?;
 
     let _ = governance_interactor
         .interactor
         .generate_blocks_until_epoch(10)
-        .await;
+        .await?;
 
     governance_interactor
         .vote(&governance_interactor.owner.clone(), 1, "yes")
-        .await;
+        .await?;
+
+    Ok(())
 }

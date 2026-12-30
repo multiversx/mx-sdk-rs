@@ -1,14 +1,11 @@
 use multiversx_sc_snippets::imports::*;
 use serde::{Deserialize, Serialize};
-use std::{
-    io::{Read, Write},
-    path::Path,
-};
+use std::path::Path;
 
 /// State file
 const STATE_FILE: &str = "state.toml";
 
-/// Multisig Interact state
+/// SysFuncCalls Interact state
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct State {
     adder_address: Option<Bech32Address>,
@@ -16,23 +13,34 @@ pub struct State {
 
 impl State {
     // Deserializes state from file
-    pub fn load_state() -> Self {
-        if Path::new(STATE_FILE).exists() {
-            let mut file = std::fs::File::open(STATE_FILE).unwrap();
-            let mut content = String::new();
-            file.read_to_string(&mut content).unwrap();
-            toml::from_str(&content).unwrap()
-        } else {
-            Self::default()
+    pub fn load_state() -> Result<Self, FileError> {
+        let path = Path::new(STATE_FILE);
+        if !path.exists() {
+            return Ok(Self::default());
         }
+        let content = std::fs::read_to_string(path).map_err(|source| FileError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        toml::from_str(&content).map_err(|err| FileError::Parse {
+            path: path.to_path_buf(),
+            source: Box::new(err),
+        })
     }
 }
 
 impl Drop for State {
-    // Serializes state to file
+    // Serializes state to file; errors are reported, since `drop` cannot return them
     fn drop(&mut self) {
-        let mut file = std::fs::File::create(STATE_FILE).unwrap();
-        file.write_all(toml::to_string(self).unwrap().as_bytes())
-            .unwrap();
+        let content = match toml::to_string(self) {
+            Ok(content) => content,
+            Err(err) => {
+                eprintln!("cannot serialize the state: {err}");
+                return;
+            }
+        };
+        if let Err(err) = std::fs::write(STATE_FILE, content) {
+            eprintln!("cannot write {STATE_FILE}: {err}");
+        }
     }
 }

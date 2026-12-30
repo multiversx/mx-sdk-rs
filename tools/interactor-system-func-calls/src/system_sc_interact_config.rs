@@ -1,5 +1,6 @@
+use multiversx_sc_snippets::imports::FileError;
 use serde::Deserialize;
-use std::io::Read;
+use std::path::Path;
 
 /// Config file
 const CONFIG_FILE: &str = "config.toml";
@@ -20,11 +21,16 @@ pub struct Config {
 
 impl Config {
     // Deserializes config from file
-    pub fn load_config() -> Self {
-        let mut file = std::fs::File::open(CONFIG_FILE).unwrap();
-        let mut content = String::new();
-        file.read_to_string(&mut content).unwrap();
-        toml::from_str(&content).unwrap()
+    pub fn load_config() -> Result<Self, FileError> {
+        let path = Path::new(CONFIG_FILE);
+        let content = std::fs::read_to_string(path).map_err(|source| FileError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        toml::from_str(&content).map_err(|err| FileError::Parse {
+            path: path.to_path_buf(),
+            source: Box::new(err),
+        })
     }
 
     pub fn chain_simulator_config() -> Self {
