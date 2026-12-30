@@ -1,19 +1,21 @@
-use clap::{Args, Parser, Subcommand};
-use multiversx_sc_snippets::{imports::*, multiversx_sc::proxy_imports::*};
+use clap::{Args, Subcommand};
+use multiversx_sc_snippets::imports::RustBigUint;
 
-/// SysFuncCalls Interact CLI
-#[derive(Default, PartialEq, Eq, Debug, Parser)]
-#[command(version, about)]
-#[command(propagate_version = true)]
-pub struct InteractCli {
+use super::cli_args_tx_system::SystemTxCommonArgs;
+
+#[derive(Clone, PartialEq, Eq, Debug, Args)]
+pub struct EsdtCliArgs {
     #[command(subcommand)]
-    pub command: Option<InteractCliCommand>,
+    pub command: EsdtCliAction,
 }
 
-/// SysFuncCalls Interact CLI Commands
+/// `sc-meta tx system esdt` commands.
 #[derive(Clone, PartialEq, Eq, Debug, Subcommand)]
-pub enum InteractCliCommand {
-    #[command(name = "issue-token", about = "Issues a token")]
+pub enum EsdtCliAction {
+    #[command(
+        name = "issue-token",
+        about = "Registers a token of any type and grants all roles to the sender"
+    )]
     IssueToken(IssueTokenArgs),
     #[command(name = "mint", about = "Mints fungible tokens")]
     Mint(MintArgs),
@@ -47,10 +49,7 @@ pub enum InteractCliCommand {
     UnfreezeNFT(FreezeNFTArgs),
     #[command(name = "wipe-token", about = "Wipes a fungible token for an address")]
     WipeToken(WipeTokenArgs),
-    #[command(
-        name = "wipe-nft",
-        about = "Freezes a non-fungible token for an address"
-    )]
+    #[command(name = "wipe-nft", about = "Wipes a non-fungible token for an address")]
     WipeNFT(WipeNFTArgs),
     #[command(name = "issue-nft-collection", about = "Create a NFT Collection")]
     IssueNFTCollection(IssueNftCollectionArgs),
@@ -79,51 +78,102 @@ pub enum InteractCliCommand {
     ControlChanges(ControlChangesArgs),
 }
 
+impl EsdtCliAction {
+    /// The connection, wallet and transaction arguments, which every command has.
+    pub fn common(&self) -> &SystemTxCommonArgs {
+        match self {
+            EsdtCliAction::IssueToken(args) => &args.common,
+            EsdtCliAction::Mint(args) => &args.common,
+            EsdtCliAction::SetRoles(args) => &args.common,
+            EsdtCliAction::Burn(args) => &args.common,
+            EsdtCliAction::PauseToken(args) => &args.common,
+            EsdtCliAction::UnpauseToken(args) => &args.common,
+            EsdtCliAction::FreezeToken(args) => &args.common,
+            EsdtCliAction::UnfreezeToken(args) => &args.common,
+            EsdtCliAction::FreezeNFT(args) => &args.common,
+            EsdtCliAction::UnfreezeNFT(args) => &args.common,
+            EsdtCliAction::WipeToken(args) => &args.common,
+            EsdtCliAction::WipeNFT(args) => &args.common,
+            EsdtCliAction::IssueNFTCollection(args) => &args.common,
+            EsdtCliAction::CreateNFT(args) => &args.common,
+            EsdtCliAction::IssueFungible(args) => &args.common,
+            EsdtCliAction::IssueSftCollection(args) => &args.common,
+            EsdtCliAction::MintSft(args) => &args.common,
+            EsdtCliAction::RegisterMetaEsdt(args) => &args.common,
+            EsdtCliAction::ChangeSftMetaEsdt(args) => &args.common,
+            EsdtCliAction::UnsetRoles(args) => &args.common,
+            EsdtCliAction::TransferOwnership(args) => &args.common,
+            EsdtCliAction::TransferNftCreateRole(args) => &args.common,
+            EsdtCliAction::ControlChanges(args) => &args.common,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct IssueTokenArgs {
-    #[arg(short = 'c', long = "cost", default_value = "50000000000000000")]
+    /// Issue cost, in EGLD atto-units.
+    #[arg(long = "cost", default_value = "50000000000000000")]
     pub cost: RustBigUint,
-    #[arg(short = 'd', long = "display-name")]
+    #[arg(long = "display-name")]
     pub display_name: String,
     #[arg(long = "token-ticker")]
     pub ticker: String,
+    /// Token type, as in `EsdtTokenType`: 0 fungible, 1 non-fungible, 2 non-fungible v2,
+    /// 3 semi-fungible, 4 meta, 5 dynamic NFT, 6 dynamic SFT, 7 dynamic meta.
     #[arg(long = "token-type")]
     pub token_type: u8,
     #[arg(long = "num-decimals")]
     pub num_decimals: usize,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct MintArgs {
     #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'n', long = "nonce")]
-    pub nonce: u64,
+    /// Token nonce, 0 for fungible tokens.
+    #[arg(long = "token-nonce")]
+    pub token_nonce: u64,
     #[arg(long = "amount")]
     pub amount: RustBigUint,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Parser)]
+#[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct SetRolesArgs {
     #[arg(long = "token-id")]
     pub token_id: String,
+    /// Bech32 address receiving the roles. Defaults to the sender.
+    #[arg(long = "address")]
+    pub address: Option<String>,
+    /// Comma-separated role numbers, as in `EsdtLocalRole`: 1 mint, 2 burn, 3 NFT create,
+    /// 4 NFT add quantity, 5 NFT burn, 6 NFT update attributes, 7 NFT add URI, 8 NFT recreate,
+    /// 9 modify creator, 10 modify royalties, 11 set new URI, 12 transfer, 13 NFT update.
     #[arg(long = "roles", value_delimiter = ',')]
     pub roles: Vec<u16>,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct BurnArgs {
     #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'n', long = "nonce")]
-    pub nonce: u64,
+    /// Token nonce, 0 for fungible tokens.
+    #[arg(long = "token-nonce")]
+    pub token_nonce: u64,
     #[arg(long = "amount")]
     pub amount: RustBigUint,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct IssueFungibleArgs {
-    #[arg(short = 'c', long = "cost", default_value = "50000000000000000")]
+    /// Issue cost, in EGLD atto-units.
+    #[arg(long = "cost", default_value = "50000000000000000")]
     pub cost: RustBigUint,
     #[arg(long = "display-name")]
     pub display_name: String,
@@ -131,60 +181,67 @@ pub struct IssueFungibleArgs {
     pub ticker: String,
     #[arg(long = "num-decimals")]
     pub num_decimals: usize,
-    #[arg(short = 's', long = "supply")]
+    #[arg(long = "supply")]
     pub supply: RustBigUint,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct IssueNftCollectionArgs {
-    #[arg(short = 'c', long = "cost", default_value = "50000000000000000")]
+    /// Issue cost, in EGLD atto-units.
+    #[arg(long = "cost", default_value = "50000000000000000")]
     pub cost: RustBigUint,
-    #[arg(short = 'd', long = "display-name")]
+    #[arg(long = "display-name")]
     pub display_name: String,
     #[arg(long = "token-ticker")]
     pub ticker: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct IssueSftArgs {
-    #[arg(short = 'c', long = "cost", default_value = "50000000000000000")]
+    /// Issue cost, in EGLD atto-units.
+    #[arg(long = "cost", default_value = "50000000000000000")]
     pub cost: RustBigUint,
-    #[arg(short = 'd', long = "display-name")]
+    #[arg(long = "display-name")]
     pub display_name: String,
     #[arg(long = "token-ticker")]
     pub ticker: String,
-}
-
-#[derive(TopEncode, Clone, Debug, PartialEq, Eq)]
-pub struct NftDummyAttributes {
-    pub creation_epoch: u64,
-    pub cool_factor: u8,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct MintSFTArgs {
     #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'a', long = "amount")]
+    #[arg(long = "amount")]
     pub amount: RustBigUint,
-    #[arg(short = 'n', long = "name")]
+    #[arg(long = "name")]
     pub name: String,
-    #[arg(short = 'r', long = "royalties")]
+    #[arg(long = "royalties")]
     pub royalties: u64,
     #[arg(long = "hash")]
     pub hash: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct RegisterMetaEsdtArgs {
-    #[arg(short = 'c', long = "cost", default_value = "50000000000000000")]
+    /// Issue cost, in EGLD atto-units.
+    #[arg(long = "cost", default_value = "50000000000000000")]
     pub cost: RustBigUint,
-    #[arg(short = 'd', long = "display-name")]
+    #[arg(long = "display-name")]
     pub display_name: String,
     #[arg(long = "token-ticker")]
     pub ticker: String,
     #[arg(long = "num-decimals")]
     pub num_decimals: usize,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
@@ -193,16 +250,23 @@ pub struct ChangeSftMetaEsdtArgs {
     pub token_id: String,
     #[arg(long = "num-decimals")]
     pub num_decimals: usize,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Parser)]
+#[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct UnsetRolesArgs {
-    #[arg(short = 'a', long = "address")]
+    #[arg(long = "address")]
     pub address: String,
     #[arg(long = "token-id")]
     pub token_id: String,
+    /// Comma-separated role numbers, as in `EsdtLocalRole`: 1 mint, 2 burn, 3 NFT create,
+    /// 4 NFT add quantity, 5 NFT burn, 6 NFT update attributes, 7 NFT add URI, 8 NFT recreate,
+    /// 9 modify creator, 10 modify royalties, 11 set new URI, 12 transfer, 13 NFT update.
     #[arg(long = "roles", value_delimiter = ',')]
     pub roles: Vec<u16>,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
@@ -211,6 +275,8 @@ pub struct TransferOwnershipArgs {
     pub token_id: String,
     #[arg(long = "new-owner")]
     pub new_owner: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
@@ -221,66 +287,84 @@ pub struct TransferNftCreateRoleArgs {
     pub old_owner: String,
     #[arg(long = "new-owner")]
     pub new_owner: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct PauseTokenArgs {
-    #[arg(long = "token-id", default_value = "")]
+    #[arg(long = "token-id")]
     pub token_id: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct FreezeTokenArgs {
-    #[arg(long = "token-id", default_value = "")]
+    #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'a', long = "address")]
+    #[arg(long = "address")]
     pub address: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct FreezeNFTArgs {
-    #[arg(long = "token-id", default_value = "")]
+    #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(long = "nonce")]
+    /// Nonce of the NFT/SFT/Meta-ESDT.
+    #[arg(long = "token-nonce")]
     pub nft_nonce: u64,
-    #[arg(short = 'a', long = "address")]
+    #[arg(long = "address")]
     pub address: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct WipeTokenArgs {
-    #[arg(long = "token-id", default_value = "")]
+    #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'a', long = "address")]
+    #[arg(long = "address")]
     pub address: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct WipeNFTArgs {
-    #[arg(long = "token-id", default_value = "")]
+    #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(long = "nonce")]
+    /// Nonce of the NFT/SFT/Meta-ESDT.
+    #[arg(long = "token-nonce")]
     pub nft_nonce: u64,
-    #[arg(short = 'a', long = "address")]
+    #[arg(long = "address")]
     pub address: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct CreateNFTArgs {
-    #[arg(short = 't', long = "token-id")]
+    #[arg(long = "token-id")]
     pub token_id: String,
-    #[arg(short = 'a', long = "amount")]
+    #[arg(long = "amount")]
     pub amount: RustBigUint,
-    #[arg(short = 'n', long = "name")]
+    #[arg(long = "name")]
     pub name: String,
-    #[arg(short = 'h', long = "hash")]
+    #[arg(long = "hash")]
     pub hash: String,
-    #[arg(short = 'r', long = "royalties")]
+    #[arg(long = "royalties")]
     pub royalties: u64,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Args)]
 pub struct ControlChangesArgs {
     #[arg(long = "token-id")]
     pub token_id: String,
+    #[command(flatten)]
+    pub common: SystemTxCommonArgs,
 }

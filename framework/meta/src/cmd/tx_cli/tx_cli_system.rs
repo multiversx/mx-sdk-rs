@@ -3,3 +3,13 @@
 pub mod delegation_sc_interact;
 pub mod governance_sc_interact;
 pub mod system_sc_interact;
+
+use multiversx_sc_snippets::imports::InteractorResult;
+
+use crate::cli::cli_args_tx_system::{SystemCliAction, SystemCliArgs};
+
+pub async fn tx_system(args: &SystemCliArgs) -> InteractorResult<()> {
+    match &args.command {
+        SystemCliAction::Esdt(esdt_args) => system_sc_interact::tx_system_esdt(esdt_args).await,
+    }
+}

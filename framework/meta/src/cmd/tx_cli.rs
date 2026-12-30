@@ -23,6 +23,7 @@ use tx_cli_query::tx_query;
 use tx_cli_relay::tx_relay;
 use tx_cli_send::tx_send;
 use tx_cli_sign::tx_sign;
+use tx_cli_system::tx_system;
 use tx_cli_upgrade::tx_upgrade;
 
 /// Runs the command and sets the process exit code. The only place that does.
@@ -70,5 +71,6 @@ async fn tx_cli_dispatch(args: &TxCliArgs) -> InteractorResult<()> {
         TxCliAction::Send(send_args) => tx_send(send_args).await,
         TxCliAction::Sign(sign_args) => tx_sign(sign_args).await,
         TxCliAction::Relay(relay_args) => tx_relay(relay_args).await,
+        TxCliAction::System(system_args) => tx_system(system_args).await,
     }
 }
