@@ -1,8 +1,12 @@
 use core::str;
 
+use crate::sdk::chain_core::types::BLSKey;
 use anyhow::{Context, Result, anyhow};
-use multiversx_chain_core::types::BLSKey;
 
+/// A validator (node) key, loaded from a validator PEM file:
+/// the BLS public key (from the PEM label) and the secret key (the PEM content, hex).
+///
+/// Used by interactors, e.g. to add the key to the chain simulator, or to register the node.
 #[derive(Clone, Debug)]
 pub struct Validator {
     pub private_key: Vec<u8>,

@@ -8,6 +8,7 @@ pub mod config;
 mod interactor;
 mod multi;
 pub mod network_response;
+mod validator;
 
 pub use config::*;
 
@@ -19,6 +20,7 @@ pub use multi::*;
 pub use multiversx_sc_scenario::{self, multiversx_sc};
 pub use multiversx_sdk as sdk_core;
 pub use multiversx_sdk as sdk;
+pub use validator::Validator;
 
 /// Imports normally needed in interactors, grouped together.
 pub mod imports;
