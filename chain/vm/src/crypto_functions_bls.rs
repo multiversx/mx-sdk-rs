@@ -1,19 +1,11 @@
-use std::sync::Mutex;
-
 use multiversx_bls::{BlsError, G1, G2, SecretKey};
-
-pub const G2_STR: &str = "1 2345388737500083945391657505708625859903954047151773287623537600586029428359739211026111121073980842558223033704140 3558041178357727243543283929018475959655787667816024413880422701270944718005964809191925861299660390662341819212979 1111454484298065649047920916747797835589661734985194316226909186591481448224600088430816898704234962594609579273169 3988173108836042169913782128392219399166696378042311135661652175544044220584995583525611110036064603671142074680982";
-
-pub static BLS_MUTEX: Mutex<()> = Mutex::new(());
 
 pub fn verify_bls(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     if message.is_empty() {
         return false;
     }
 
-    let bls_guard = BLS_MUTEX.lock().unwrap();
-
-    let public_key = match create_public_key_from_bytes(key) {
+    let public_key = match G2::from_serialized(key) {
         Ok(pk) => pk,
         Err(e) => {
             eprintln!("Failed to deserialize public key: {key:?}. Error: {e}");
@@ -21,11 +13,7 @@ pub fn verify_bls(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
         }
     };
 
-    if !is_public_key_point_valid(&public_key) {
-        return false;
-    }
-
-    let sign = match create_signature_from_bytes(signature) {
+    let sign = match G1::from_serialized(signature) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("Failed to deserialize signature: {signature:?}. Error: {e}");
@@ -33,14 +21,7 @@ pub fn verify_bls(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
         }
     };
 
-    if !is_sig_valid_point(&sign) {
-        return false;
-    }
-
-    let verify = sign.verify(public_key, message);
-    std::mem::drop(bls_guard);
-
-    verify
+    sign.verify_checked(&public_key, message)
 }
 
 pub fn verify_bls_aggregated_signature(
@@ -52,11 +33,9 @@ pub fn verify_bls_aggregated_signature(
         return false;
     }
 
-    let bls_guard = BLS_MUTEX.lock().unwrap();
-
     let public_keys = match keys
         .iter()
-        .map(|key| create_public_key_from_bytes(key))
+        .map(|key| G2::from_serialized(key))
         .collect::<Result<Vec<G2>, BlsError>>()
     {
         Ok(pks) => pks,
@@ -70,7 +49,7 @@ pub fn verify_bls_aggregated_signature(
         return false;
     }
 
-    let sign = match create_signature_from_bytes(signature) {
+    let sign = match G1::from_serialized(signature) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("Failed to deserialize signature: {signature:?}. Error: {e}");
@@ -78,10 +57,7 @@ pub fn verify_bls_aggregated_signature(
         }
     };
 
-    let verify = sign.fast_aggregate_verify(&public_keys, message);
-    std::mem::drop(bls_guard);
-
-    verify
+    sign.fast_aggregate_verify_checked(&public_keys, message)
 }
 
 pub fn verify_bls_signature_share(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
@@ -96,79 +72,20 @@ pub fn create_aggregated_signature(
     pk_size: usize,
     message: &[u8],
 ) -> Result<(G1, Vec<G2>), BlsError> {
-    if message.is_empty() {
-        return Err(BlsError::InvalidData);
-    }
-
-    let mut public_keys = Vec::new();
-    let mut signatures = Vec::new();
-
-    let bls_guard = BLS_MUTEX.lock().unwrap();
+    let mut public_keys = Vec::with_capacity(pk_size);
+    let mut signatures = Vec::with_capacity(pk_size);
 
     for _ in 0..pk_size {
         let mut secret_key = SecretKey::default();
         secret_key.set_by_csprng();
 
-        if !is_secret_key_valid(&secret_key) {
-            return Err(BlsError::InvalidData);
-        }
-
         public_keys.push(secret_key.get_public_key());
-        signatures.push(secret_key.sign(message));
+        signatures.push(secret_key.sign_checked(message)?);
     }
 
-    if public_keys.is_empty() || signatures.is_empty() {
-        return Err(BlsError::InvalidData);
-    }
-
-    let mut agg_signature = G1::default();
-    agg_signature.aggregate(&signatures);
-
-    std::mem::drop(bls_guard);
+    let agg_signature = G1::aggregate_checked(&signatures)?;
 
     Ok((agg_signature, public_keys))
-}
-
-fn create_public_key_from_bytes(key: &[u8]) -> Result<G2, BlsError> {
-    if key.len() != 96 {
-        return Err(BlsError::InvalidData);
-    }
-
-    let mut public_key = G2::default();
-
-    public_key.set_str(G2_STR);
-
-    if !public_key.deserialize_g2(key) {
-        return Err(BlsError::InvalidData);
-    }
-
-    Ok(public_key)
-}
-
-fn create_signature_from_bytes(signature: &[u8]) -> Result<G1, BlsError> {
-    if signature.len() != 48 {
-        return Err(BlsError::InvalidData);
-    }
-
-    let mut sign = G1::default();
-
-    if !sign.deserialize(signature) {
-        return Err(BlsError::InvalidData);
-    }
-
-    Ok(sign)
-}
-
-fn is_public_key_point_valid(pk: &G2) -> bool {
-    !pk.is_zero() && pk.is_valid_order() && pk.is_valid()
-}
-
-fn is_sig_valid_point(sig: &G1) -> bool {
-    !sig.is_zero() && sig.is_valid_order() && sig.is_valid()
-}
-
-fn is_secret_key_valid(sk: &SecretKey) -> bool {
-    !sk.is_zero() && sk.is_valid()
 }
 
 #[cfg(test)]
@@ -473,5 +390,33 @@ mod tests {
             verify_bls_aggregated_signature(pub_keys_bytes, message, &agg_sig.serialize().unwrap());
 
         assert!(success);
+    }
+
+    #[test]
+    fn test_create_aggregated_signature_err() {
+        assert_eq!(
+            create_aggregated_signature(3, &[]),
+            Err(BlsError::InvalidData)
+        );
+        assert_eq!(
+            create_aggregated_signature(0, b"message"),
+            Err(BlsError::InvalidData)
+        );
+    }
+
+    /// The point at infinity decodes successfully, but is not a usable key or signature.
+    #[test]
+    fn test_verify_bls_identity_points_err() {
+        let message = b"message";
+        let identity_key = G2::default().serialize().unwrap();
+        let identity_sig = G1::default().serialize().unwrap();
+        let (sig, keys) = create_aggregated_signature(1, message).unwrap();
+        let key = keys[0].serialize().unwrap();
+        let sig = sig.serialize().unwrap();
+
+        assert!(verify_bls(&key, message, &sig));
+        assert!(!verify_bls(&identity_key, message, &sig));
+        assert!(!verify_bls(&key, message, &identity_sig));
+        assert!(!verify_bls(&identity_key, message, &identity_sig));
     }
 }
