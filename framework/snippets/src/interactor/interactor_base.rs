@@ -12,7 +12,7 @@ use multiversx_sdk::{
 
 use super::ExplorerUrl;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -94,7 +94,9 @@ where
     /// What happens to transactions after they are built and signed:
     /// where they are written, whether they are broadcast, and whether to wait for results.
     ///
-    /// Applies to all transactions, but not to queries, which always run.
+    /// Applies to single transactions, but not to queries, which always run.
+    /// Batches (`multi_sc_exec`, `HomogenousTxBuffer`) only accept the default:
+    /// with any other settings they fail with a setup error, before sending anything.
     /// Defaults to sending and waiting for the result, without writing any output.
     pub dispatch_settings: TxDispatchSettings,
 
@@ -351,21 +353,31 @@ where
     ///
     /// Returns the wallet address. Fails if funding it on the chain simulator fails;
     /// the wallet is not registered then.
+    ///
+    /// Registering an address again replaces its wallet, but keeps the last nonce sent from it.
     pub async fn try_register_wallet(&mut self, wallet: Wallet) -> InteractorResult<Address> {
         let address = wallet.to_address();
         let bech32 = address.to_bech32(self.get_hrp());
 
         self.send_user_funds(&bech32).await?;
         self.generate_blocks(10).await?;
-        self.sender_map.insert(
-            address.clone(),
-            Sender {
-                address: address.clone(),
-                hrp: self.get_hrp(),
-                wallet,
-                last_sent_nonce: None,
-            },
-        );
+        let hrp = self.get_hrp();
+        match self.sender_map.entry(address.clone()) {
+            // keeps `last_sent_nonce`, so transactions already sent are not forgotten
+            Entry::Occupied(mut entry) => {
+                let sender = entry.get_mut();
+                sender.hrp = hrp;
+                sender.wallet = wallet;
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(Sender {
+                    address: address.clone(),
+                    hrp,
+                    wallet,
+                    last_sent_nonce: None,
+                });
+            }
+        }
         Ok(address)
     }
 

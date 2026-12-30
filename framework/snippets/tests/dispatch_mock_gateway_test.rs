@@ -284,6 +284,25 @@ async fn pending_txs_reserve_nonces() {
     assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 2));
 }
 
+/// Registering the same wallet again does not forget the transactions already sent from it.
+#[tokio::test]
+async fn re_registering_keeps_last_sent_nonce() {
+    let mut interactor = mock_interactor()
+        .await
+        .with_dispatch_settings(not_waiting());
+    interactor.register_wallet(alice_wallet()).await;
+
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+    interactor.register_wallet(alice_wallet()).await;
+    dispatch_transfer(&mut interactor).await.unwrap_err();
+
+    assert_eq!(
+        *interactor.proxy().sent_nonces.borrow(),
+        vec![ACCOUNT_NONCE, ACCOUNT_NONCE + 1]
+    );
+    assert_eq!(last_sent_nonce(&interactor), Some(ACCOUNT_NONCE + 1));
+}
+
 /// Once the network nonce is ahead of the last sent one (e.g. other transactions from the same wallet), it is used.
 #[tokio::test]
 async fn network_nonce_ahead_of_last_sent() {
