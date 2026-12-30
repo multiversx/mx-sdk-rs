@@ -1,9 +1,8 @@
 use multiversx_sdk::{
     chain_core::std::{Bech32Address, Bech32Hrp},
     data::transaction::{Transaction, TransactionVersion},
-    test_wallets,
-    wallet::{Signer, Wallet, WalletSource},
 };
+use multiversx_sdk_wallet::{Signer, Wallet, WalletSource, test_wallets};
 
 const ALICE: &str = "erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th";
 

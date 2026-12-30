@@ -4,14 +4,12 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 use multiversx_chain_core::{
     std::{Bech32Address, Bech32Hrp, crypto},
-    types::Address,
+    types::{Address, tx_model::TxSignature},
 };
+use multiversx_sdk::data::transaction::Transaction;
 use serde_json::json;
 
-use crate::{
-    data::transaction::Transaction,
-    wallet::{Mnemonic, PrivateKey, PublicKey, Signer, WalletPem, WalletSignature, WalletSource},
-};
+use crate::{Mnemonic, PrivateKey, PublicKey, Signer, WalletPem, WalletSignature, WalletSource};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Wallet {
@@ -35,7 +33,7 @@ impl Wallet {
     /// Creates a wallet backed by a Ledger hardware device.
     ///
     /// The `address` must already be fetched from the device (via
-    /// [`LedgerApp::get_address`]); it is stored as-is and used for
+    /// `LedgerApp::get_address`); it is stored as-is and used for
     /// transaction-sender validation.
     pub fn new_ledger(address: Address, hrp: Bech32Hrp, address_index: u32) -> Self {
         Wallet {
@@ -181,7 +179,7 @@ impl Wallet {
     /// bugs). For `Ledger` wallets the device must be connected and the user
     /// must confirm on-screen; errors are returned as `Err`. For `None`
     /// signers the result is an all-zero signature.
-    pub fn sign_tx(&self, unsign_tx: &Transaction) -> Result<WalletSignature> {
+    pub fn sign_tx(&self, unsign_tx: &Transaction) -> Result<TxSignature> {
         let mut unsign_tx = unsign_tx.clone();
         unsign_tx.signature = None;
         unsign_tx.relayer_signature = None;
@@ -192,10 +190,12 @@ impl Wallet {
                 if unsign_tx.should_sign_with_hash() {
                     tx_bytes = crypto::keccak256(&tx_bytes).to_vec();
                 }
-                Ok(pk.sign(tx_bytes))
+                Ok(pk.sign(tx_bytes).into())
             }
-            Signer::Ledger { address_index } => ledger_sign_tx(*address_index, &unsign_tx),
-            Signer::None => Ok(WalletSignature::zero()),
+            Signer::Ledger { address_index } => {
+                ledger_sign_tx(*address_index, &unsign_tx).map(TxSignature::from)
+            }
+            Signer::None => Ok(TxSignature::zero()),
         }
     }
 
@@ -228,7 +228,7 @@ impl Wallet {
 
 #[cfg(feature = "ledger")]
 fn ledger_sign_tx(address_index: u32, tx: &Transaction) -> Result<WalletSignature> {
-    use crate::wallet::ledger::LedgerApp;
+    use crate::ledger::LedgerApp;
     use anyhow::Context as _;
 
     if !tx.should_sign_with_hash() {
@@ -258,7 +258,7 @@ fn ledger_sign_tx(_address_index: u32, _tx: &Transaction) -> Result<WalletSignat
 
 #[cfg(feature = "ledger")]
 fn ledger_sign_bytes(address_index: u32, data: impl AsRef<[u8]>) -> Result<WalletSignature> {
-    use crate::wallet::ledger::LedgerApp;
+    use crate::ledger::LedgerApp;
 
     let data_ref = data.as_ref();
     let len_prefix = (data_ref.len() as u32).to_be_bytes();

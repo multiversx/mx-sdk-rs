@@ -1,4 +1,4 @@
-use crate::sdk::{data::network_config::NetworkConfig, wallet::Wallet};
+use crate::{sdk::data::network_config::NetworkConfig, wallet::Wallet};
 use multiversx_sc_scenario::{
     imports::{Bech32Address, ScenarioRunner},
     mandos_system::{run_list::ScenarioRunnerList, run_trace::ScenarioTraceFile},

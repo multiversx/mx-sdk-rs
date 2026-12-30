@@ -1,9 +1,6 @@
-use multiversx_sdk::{
-    data::transaction::Transaction,
-    wallet::{PrivateKey, Wallet},
-};
-
+use multiversx_sdk::data::transaction::Transaction;
 use multiversx_sdk_http::{DEVNET_GATEWAY, GatewayHttpProxy};
+use multiversx_sdk_wallet::{PrivateKey, Wallet};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

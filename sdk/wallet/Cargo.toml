@@ -1,0 +1,45 @@
+[package]
+name = "multiversx-sdk-wallet"
+version = "0.16.1"
+edition = "2024"
+
+authors = [
+    "MultiversX <contact@multiversx.com>",
+]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/multiversx/mx-sdk-rs"
+homepage = "https://multiversx.com/"
+documentation = "https://docs.multiversx.com/"
+description = "MultiversX wallets: keys, PEM files, keystores, mnemonics, Ledger and transaction signing"
+categories = ["cryptography::cryptocurrencies", "cryptography"]
+keywords = ["multiversx", "blockchain", "sdk", "wallet"]
+
+[features]
+ledger = ["dep:ledger-transport-hid", "dep:ledger-apdu"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+anyhow = "1.0"
+hex = "0.4"
+bip39 = "3.0"
+sha2 = "0.11"
+sha3 = "0.12"
+hmac = "0.13"
+pbkdf2 = { version = "0.13", default-features = false }
+zeroize = "1.4"
+scrypt = { version = "0.12", default-features = false }
+aes = "0.9"
+ctr = "0.10"
+ledger-transport-hid = { version = "0.11", optional = true }
+ledger-apdu          = { version = "0.11", optional = true }
+
+[dependencies.multiversx-chain-core]
+version = "=0.23.1"
+features = ["std"]
+path = "../../chain/core"
+
+[dependencies.multiversx-sdk]
+version = "=0.16.1"
+path = "../core"

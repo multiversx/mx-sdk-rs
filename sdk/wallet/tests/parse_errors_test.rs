@@ -1,6 +1,6 @@
 //! Invalid keys are errors, not panics.
 
-use multiversx_sdk::wallet::{PrivateKey, PublicKey};
+use multiversx_sdk_wallet::{PrivateKey, PublicKey};
 
 #[test]
 fn invalid_keys_fail_to_deserialize() {

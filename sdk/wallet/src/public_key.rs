@@ -1,7 +1,7 @@
 use std::fmt::Display;
 
 use super::PrivateKey;
-use super::wallet_signature::WalletSignature;
+use crate::WalletSignature;
 use anyhow::Result;
 use multiversx_chain_core::std::crypto::ed25519;
 use multiversx_chain_core::types::Address;

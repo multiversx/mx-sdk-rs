@@ -1,4 +1,4 @@
-use multiversx_sdk::{test_wallets, wallet::WalletSignature};
+use multiversx_sdk_wallet::{WalletSignature, test_wallets};
 
 #[test]
 fn test_sign_bytes_snapshot() {

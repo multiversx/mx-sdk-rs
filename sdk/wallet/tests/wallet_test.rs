@@ -1,6 +1,6 @@
-use multiversx_sdk::test_wallets;
-use multiversx_sdk::wallet::Mnemonic;
-use multiversx_sdk::wallet::PublicKey;
+use multiversx_sdk_wallet::Mnemonic;
+use multiversx_sdk_wallet::PublicKey;
+use multiversx_sdk_wallet::test_wallets;
 
 #[test]
 fn test_private_key_from_mnemonic() {

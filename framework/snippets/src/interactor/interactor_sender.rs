@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::sdk::{data::transaction::Transaction, wallet::Wallet};
+use crate::{sdk::data::transaction::Transaction, wallet::Wallet};
 use multiversx_sc_scenario::{imports::Bech32Address, multiversx_sc::types::Address};
 use multiversx_sdk::chain_core::std::Bech32Hrp;
 use multiversx_sdk::data::account::Account;

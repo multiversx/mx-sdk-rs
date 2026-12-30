@@ -8,7 +8,8 @@ pub use crate::{
 };
 
 pub use crate::config::*;
-pub use crate::sdk::{gateway::SetStateAccount, test_wallets, wallet::Wallet};
+pub use crate::sdk::gateway::SetStateAccount;
+pub use crate::wallet::{Wallet, test_wallets};
 
 pub use env_logger;
 

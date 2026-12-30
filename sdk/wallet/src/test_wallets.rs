@@ -1,6 +1,6 @@
 use multiversx_chain_core::types::ShardId;
 
-use crate::wallet::Wallet;
+use crate::Wallet;
 
 const ALICE_PEM: &str = include_str!("test_wallets/alice.pem");
 const BOB_PEM: &str = include_str!("test_wallets/bob.pem");

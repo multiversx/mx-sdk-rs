@@ -1,6 +1,6 @@
 use multiversx_chain_core::std::Bech32Hrp;
 
-/// Optional structure that indicates how the [`Wallet`] was created, with additional metadata.
+/// Optional structure that indicates how the [`Wallet`](crate::Wallet) was created, with additional metadata.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum WalletSource {
     Mnemonic,

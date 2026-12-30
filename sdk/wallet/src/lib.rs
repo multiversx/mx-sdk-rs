@@ -1,3 +1,14 @@
+//! MultiversX wallets: keys, PEM files, keystores, mnemonics, Ledger devices,
+//! and transaction signing.
+//!
+//! Kept apart from `multiversx-sdk`, which only handles communication with the
+//! blockchain.
+
+// TODO: remove once minimum version is 1.87+
+#![allow(unknown_lints)]
+#![allow(clippy::collapsible_if)]
+#![allow(clippy::manual_is_multiple_of)]
+
 mod keystore;
 mod keystore_error;
 mod keystore_json;
@@ -12,6 +23,8 @@ mod wallet_source;
 
 #[cfg(feature = "ledger")]
 pub mod ledger;
+
+pub mod test_wallets;
 
 pub use keystore::Keystore;
 pub use keystore::KeystoreRandomness;

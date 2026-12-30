@@ -55,7 +55,7 @@ impl LedgerTransport for MockTransport {
 
 #[cfg(test)]
 mod tests {
-    use crate::wallet::ledger::{LedgerApp, ledger_app};
+    use crate::ledger::{LedgerApp, ledger_app};
 
     use super::*;
 

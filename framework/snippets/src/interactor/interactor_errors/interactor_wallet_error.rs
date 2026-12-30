@@ -1,6 +1,7 @@
 use std::{error::Error, fmt, path::PathBuf};
 
-use multiversx_sdk::{chain_core::std::Bech32AddressError, wallet::KeystoreError};
+use multiversx_sdk::chain_core::std::Bech32AddressError;
+use multiversx_sdk_wallet::KeystoreError;
 
 /// A wallet could not be loaded, from a [`WalletConfig`](crate::WalletConfig) or from CLI arguments.
 pub enum WalletError {
@@ -54,7 +55,7 @@ impl fmt::Display for WalletError {
             WalletError::UnknownTestWallet { name } => write!(
                 f,
                 "unknown test wallet {name:?}, expected one of: {}",
-                multiversx_sdk::test_wallets::valid_names().join(", ")
+                multiversx_sdk_wallet::test_wallets::valid_names().join(", ")
             ),
             WalletError::Pem { path, source } => {
                 write!(f, "cannot load PEM wallet {}: {source}", path.display())

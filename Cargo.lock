@@ -3343,7 +3343,7 @@ dependencies = [
  "multiversx-sc-meta-lib",
  "multiversx-sc-scenario",
  "multiversx-sc-snippets",
- "multiversx-sdk",
+ "multiversx-sdk-wallet",
  "pathdiff",
  "proc-macro2",
  "rand 0.10.3",
@@ -3427,6 +3427,7 @@ dependencies = [
  "multiversx-sdk",
  "multiversx-sdk-dapp",
  "multiversx-sdk-http",
+ "multiversx-sdk-wallet",
  "pathdiff",
  "pem",
  "serde",
@@ -3447,27 +3448,16 @@ dependencies = [
 name = "multiversx-sdk"
 version = "0.16.1"
 dependencies = [
- "aes",
  "anyhow",
- "bip39",
  "bitflags 2.13.2",
- "ctr",
  "hex",
- "hmac",
  "itertools 0.15.0",
- "ledger-apdu",
- "ledger-transport-hid",
  "log",
  "multiversx-chain-core",
- "pbkdf2",
  "percent-encoding",
- "scrypt",
  "serde",
  "serde_json",
  "serde_repr",
- "sha2 0.11.0",
- "sha3",
- "zeroize",
 ]
 
 [[package]]
@@ -3497,9 +3487,33 @@ dependencies = [
  "itertools 0.15.0",
  "log",
  "multiversx-sdk",
+ "multiversx-sdk-wallet",
  "reqwest",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "multiversx-sdk-wallet"
+version = "0.16.1"
+dependencies = [
+ "aes",
+ "anyhow",
+ "bip39",
+ "ctr",
+ "hex",
+ "hmac",
+ "ledger-apdu",
+ "ledger-transport-hid",
+ "multiversx-chain-core",
+ "multiversx-sdk",
+ "pbkdf2",
+ "scrypt",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sha3",
+ "zeroize",
 ]
 
 [[package]]
@@ -5948,8 +5962,9 @@ name = "wallet-miner"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "multiversx-chain-core",
  "multiversx-sc-meta",
- "multiversx-sdk",
+ "multiversx-sdk-wallet",
 ]
 
 [[package]]

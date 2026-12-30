@@ -1,8 +1,6 @@
 use anyhow::{Result, anyhow};
 use multiversx_sc_snippets::{
-    InteractorResult,
-    imports::InteractorError,
-    sdk::{data::transaction::Transaction, wallet::Wallet},
+    InteractorResult, imports::InteractorError, sdk::data::transaction::Transaction, wallet::Wallet,
 };
 
 use super::tx_cli_common::{dispatch_loaded_tx, load_relayer_wallet, load_transaction_from_file};

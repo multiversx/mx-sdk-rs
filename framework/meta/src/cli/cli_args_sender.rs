@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
-use multiversx_sc_snippets::{WalletConfig, WalletError, sdk::wallet::Wallet};
+use multiversx_sc_snippets::{WalletConfig, WalletError, wallet::Wallet};
 use std::{io::Write, path::PathBuf};
 
 /// Wallet / sender arguments shared by commands that sign transactions.

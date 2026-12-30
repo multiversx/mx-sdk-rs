@@ -16,7 +16,7 @@ fn ledger_cmd_inner(args: &LedgerArgs) -> anyhow::Result<()> {
 
 #[cfg(feature = "ledger")]
 fn print_addresses(num_addresses: u32) -> anyhow::Result<()> {
-    use multiversx_sc_snippets::sdk::wallet::ledger::LedgerApp;
+    use multiversx_sc_snippets::wallet::ledger::LedgerApp;
 
     let mut app = LedgerApp::new()?;
     for i in 0..num_addresses {
@@ -33,7 +33,7 @@ fn print_addresses(_num_addresses: u32) -> anyhow::Result<()> {
 
 #[cfg(feature = "ledger")]
 fn print_version() -> anyhow::Result<()> {
-    use multiversx_sc_snippets::sdk::wallet::ledger::LedgerApp;
+    use multiversx_sc_snippets::wallet::ledger::LedgerApp;
 
     let mut app = LedgerApp::new()?;
     let version = app.get_version()?;

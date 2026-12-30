@@ -1,5 +1,5 @@
-use crate::wallet::WalletSignature;
 use multiversx_chain_core::std::Bech32Address;
+use multiversx_chain_core::types::tx_model::TxSignature;
 use serde::{Deserialize, Serialize};
 
 use super::transaction_options::TransactionOptions;
@@ -20,7 +20,7 @@ pub struct Transaction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub signature: Option<WalletSignature>,
+    pub signature: Option<TxSignature>,
     #[serde(rename = "chainID")]
     pub chain_id: String,
     pub version: TransactionVersion,
@@ -29,7 +29,7 @@ pub struct Transaction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relayer: Option<Bech32Address>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub relayer_signature: Option<WalletSignature>,
+    pub relayer_signature: Option<TxSignature>,
 }
 
 impl Transaction {

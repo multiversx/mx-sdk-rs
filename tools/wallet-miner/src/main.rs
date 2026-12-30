@@ -6,8 +6,9 @@ use std::{
 };
 
 use anyhow::Result;
+use multiversx_chain_core::std::Bech32Hrp;
 use multiversx_sc_meta::cmd::wallet_cmd::generate_mnemonic;
-use multiversx_sdk::{chain_core::std::Bech32Hrp, wallet::Wallet};
+use multiversx_sdk_wallet::Wallet;
 
 const SUFFIXES: [&str; 3] = ["0000", "0001", "0002"];
 

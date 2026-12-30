@@ -1,9 +1,9 @@
 use multiversx_chain_core::std::Bech32Hrp;
 use multiversx_sc::types::Address;
 use multiversx_sc_meta::cmd::wallet_cmd::new_keystore_randomness;
-use multiversx_sdk::wallet::Keystore;
-use multiversx_sdk::wallet::PrivateKey;
-use multiversx_sdk::wallet::Wallet;
+use multiversx_sdk_wallet::Keystore;
+use multiversx_sdk_wallet::PrivateKey;
+use multiversx_sdk_wallet::Wallet;
 use std::fs::{self, File};
 use std::io::Write;
 

@@ -14,7 +14,7 @@ TX_TOOL=("${BASE[@]}" "${TX_CMD}")
 DATA_TOOL=("${BASE[@]}" data)
 # ──────────────────────────────────────────────────────────────────────────────
 
-ALICE="../../../../sdk/core/src/test_wallets/alice.pem"
+ALICE="../../../../sdk/wallet/src/test_wallets/alice.pem"
 BYTECODE="../output/ping-pong-egld.wasm"
 
 case "${NETWORK}" in
