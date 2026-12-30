@@ -1,4 +1,5 @@
 use basic_features_interact::{BasicFeaturesInteract, Config};
+use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::system_sc_interact::SysFuncCallsInteract;
 use multiversx_sc_snippets::{
     DispatchError, InteractorError, InteractorRunAsync, InteractorSimulateGasAsync,
     imports::*,
@@ -6,7 +7,6 @@ use multiversx_sc_snippets::{
     test_wallets,
 };
 use serial_test::serial;
-use system_sc_interact::SysFuncCallsInteract;
 
 const ISSUE_COST: u64 = 50000000000000000u64;
 

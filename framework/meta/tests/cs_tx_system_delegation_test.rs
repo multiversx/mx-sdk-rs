@@ -1,6 +1,6 @@
 use std::vec;
 
-use delegation_sc_interact::DelegateCallsInteract;
+use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::delegation_sc_interact::DelegateCallsInteract;
 use multiversx_sc_snippets::imports::{
     BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint, Validator,
 };
@@ -9,10 +9,10 @@ use multiversx_sc_snippets::imports::{
 #[ignore = "configurable chain-simulator is not available in CI"]
 async fn cs_delegation_run_tests() -> InteractorResult<()> {
     let mut interactor = DelegateCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
-    let validator_1 =
-        Validator::from_pem_file("./validatorKey1.pem").map_err(InteractorError::Setup)?;
-    let validator_2 =
-        Validator::from_pem_file("./validatorKey2.pem").map_err(InteractorError::Setup)?;
+    let validator_1 = Validator::from_pem_file("tests/cs_tx_system/validatorKey1.pem")
+        .map_err(InteractorError::Setup)?;
+    let validator_2 = Validator::from_pem_file("tests/cs_tx_system/validatorKey2.pem")
+        .map_err(InteractorError::Setup)?;
 
     let _ = interactor
         .interactor

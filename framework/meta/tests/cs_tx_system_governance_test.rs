@@ -1,5 +1,5 @@
-use delegation_sc_interact::DelegateCallsInteract;
-use governance_sc_interact::GovernanceCallsInteract;
+use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::delegation_sc_interact::DelegateCallsInteract;
+use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::governance_sc_interact::GovernanceCallsInteract;
 use multiversx_sc_snippets::imports::{
     BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
 };
@@ -38,14 +38,12 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     let mut delegation_interactor =
         DelegateCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
-    let validator_1 =
-        Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey1.pem")
-            .map_err(InteractorError::Setup)?;
-    let validator_2 =
-        Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey2.pem")
-            .map_err(InteractorError::Setup)?;
-    let validator_3 =
-        Validator::from_pem_file("./validatorKey3.pem").map_err(InteractorError::Setup)?;
+    let validator_1 = Validator::from_pem_file("tests/cs_tx_system/validatorKey1.pem")
+        .map_err(InteractorError::Setup)?;
+    let validator_2 = Validator::from_pem_file("tests/cs_tx_system/validatorKey2.pem")
+        .map_err(InteractorError::Setup)?;
+    let validator_3 = Validator::from_pem_file("tests/cs_tx_system/validatorKey3.pem")
+        .map_err(InteractorError::Setup)?;
 
     let _ = delegation_interactor
         .interactor

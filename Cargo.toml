@@ -25,9 +25,6 @@ members = [
 
   "tools/cs-test-runner",
   # "tools/plotter",
-  "tools/interactor-system-func-calls/",
-  "tools/interactor-delegation-func-calls/",
-  "tools/interactor-governance-func-calls/",
   "tools/gas-schedule-generator",
   "tools/managed-mem-bench",
   "tools/mxpy-snippet-generator",

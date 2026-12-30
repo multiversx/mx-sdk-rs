@@ -8,6 +8,7 @@ mod tx_cli_query;
 mod tx_cli_relay;
 mod tx_cli_send;
 mod tx_cli_sign;
+pub mod tx_cli_system;
 mod tx_cli_upgrade;
 
 use crate::cli::cli_args_tx::{TxCliAction, TxCliArgs};

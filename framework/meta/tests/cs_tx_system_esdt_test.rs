@@ -1,7 +1,9 @@
+use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::system_sc_interact::{
+    NftDummyAttributes, SysFuncCallsInteract,
+};
 use multiversx_sc_snippets::imports::{
     ConnectionConfig, EsdtLocalRole, EsdtTokenType, InteractorResult, RustBigUint,
 };
-use system_sc_interact::{NftDummyAttributes, SysFuncCallsInteract};
 
 const ISSUE_COST: u64 = 50000000000000000u64;
 

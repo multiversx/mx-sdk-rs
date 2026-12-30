@@ -20,7 +20,9 @@ toml = "1.0"
 
 [dev-dependencies]
 serial_test = "3.2"
-system-sc-interact = { path = "../../../../tools/interactor-system-func-calls" }
+
+[dev-dependencies.multiversx-sc-meta]
+path = "../../../../framework/meta"
 
 [dependencies.basic-features]
 path = ".."
