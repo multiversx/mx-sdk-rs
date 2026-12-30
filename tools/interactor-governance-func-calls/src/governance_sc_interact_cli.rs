@@ -93,10 +93,6 @@ pub struct DelegateVoteArgs {
     /// Stake in EGLD
     #[arg(short = 'v')]
     pub stake: u64,
-
-    /// Optional error message
-    #[arg(short = 'e')]
-    pub error: Option<String>,
 }
 
 #[derive(Default, Clone, PartialEq, Eq, Debug, Args)]
@@ -109,11 +105,11 @@ pub struct StakeArgs {
     #[arg(short = 'm', long = "max-nodes")]
     pub maximum_staked_nodes: usize,
 
-    /// BLS key of the node to stake
+    /// BLS key of the node to stake, hex-encoded
     #[arg(short = 'k', long = "bls-key")]
     pub bls_key: String,
 
-    /// Bls signature of the node
+    /// BLS signature of the node, hex-encoded
     #[arg(short = 's', long = "bls-signature")]
     pub bls_signature: String,
 

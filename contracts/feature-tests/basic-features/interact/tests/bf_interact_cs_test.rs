@@ -338,8 +338,9 @@ async fn verify_bls_aggregated_signature(interact: &mut BasicFeaturesInteract) {
 #[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
 async fn chain_simulator_bf_get_special_roles_test() {
     let mut bf_interact = cs_interactor().await;
-    let mut system_interact =
-        SysFuncCallsInteract::init(system_sc_interact::Config::chain_simulator_config()).await;
+    let mut system_interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator())
+        .await
+        .unwrap();
 
     // issue dynamic NFT
     let dynamic_nft_token_id = system_interact
@@ -350,12 +351,14 @@ async fn chain_simulator_bf_get_special_roles_test() {
             EsdtTokenType::DynamicNFT,
             0usize,
         )
-        .await;
+        .await
+        .unwrap();
 
     // set transfer role
     system_interact
         .set_roles(&dynamic_nft_token_id, vec![EsdtLocalRole::Transfer])
-        .await;
+        .await
+        .unwrap();
 
     // deploy bf
     bf_interact.deploy().await;

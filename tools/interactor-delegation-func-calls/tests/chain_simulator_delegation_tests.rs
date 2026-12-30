@@ -1,81 +1,86 @@
 use std::vec;
 
-use delegation_sc_interact::{Config, DelegateCallsInteract};
+use delegation_sc_interact::DelegateCallsInteract;
 use multiversx_sc_snippets::{
-    imports::{BLSSignature, RustBigUint},
+    imports::{BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint},
     sdk::validator::Validator,
 };
 
 #[tokio::test]
 #[ignore = "configurable chain-simulator is not available in CI"]
-async fn cs_delegation_run_tests() {
-    let mut interactor = DelegateCallsInteract::new(Config::chain_simulator_config()).await;
+async fn cs_delegation_run_tests() -> InteractorResult<()> {
+    let mut interactor = DelegateCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
     let validator_1 =
-        Validator::from_pem_file("./validatorKey1.pem").expect("unable to load validator key");
+        Validator::from_pem_file("./validatorKey1.pem").map_err(InteractorError::Setup)?;
     let validator_2 =
-        Validator::from_pem_file("./validatorKey2.pem").expect("unable to load validator key");
+        Validator::from_pem_file("./validatorKey2.pem").map_err(InteractorError::Setup)?;
 
     let _ = interactor
         .interactor
         .add_key(validator_1.private_key.clone())
-        .await
-        .unwrap();
+        .await?;
     let _ = interactor
         .interactor
         .add_key(validator_2.private_key.clone())
-        .await
-        .unwrap();
+        .await?;
 
-    interactor.set_state(&interactor.owner.to_address()).await;
+    interactor.set_state(&interactor.owner.to_address()).await?;
     interactor
         .set_state(&interactor.delegator1.to_address())
-        .await;
+        .await?;
     interactor
         .set_state(&interactor.delegator2.to_address())
-        .await;
+        .await?;
     interactor
         .create_new_delegation_contract(0, 3745u64, 1250000000000000000000u128)
-        .await;
-    interactor.set_check_cap_on_redelegate_rewards(false).await;
+        .await?;
+    interactor
+        .set_check_cap_on_redelegate_rewards(false)
+        .await?;
 
-    let addresses = interactor.get_all_contract_addresses().await;
-    assert_eq!(&addresses[0], interactor.state.current_delegation_address());
+    let addresses = interactor.get_all_contract_addresses().await?;
+    assert_eq!(
+        &addresses[0],
+        interactor.state.current_delegation_address()?
+    );
 
     interactor
         .add_nodes(vec![
             (validator_1.public_key, BLSSignature::dummy("signed1")),
             (validator_2.public_key, BLSSignature::dummy("signed2")),
         ])
-        .await;
+        .await?;
 
-    let state = interactor.get_all_node_states().await;
+    let state = interactor.get_all_node_states().await?;
     assert_eq!(&state, "notStaked");
 
-    let total_stake = interactor.get_total_active_stake().await;
+    let total_stake = interactor.get_total_active_stake().await?;
     assert_eq!(
         total_stake,
         RustBigUint::from(1_250_000_000_000_000_000_000u128)
     );
 
-    let user_active_stake = interactor.get_user_active_stake().await;
+    let user_active_stake = interactor.get_user_active_stake().await?;
     assert_eq!(
         user_active_stake,
         RustBigUint::from(1_250_000_000_000_000_000_000u128)
     );
 
-    interactor.remove_nodes(vec![validator_2.public_key]).await;
+    interactor
+        .remove_nodes(vec![validator_2.public_key])
+        .await?;
 
     let delegator1 = interactor.delegator1.clone();
     interactor
         .delegate(&delegator1, 1_250_000_000_000_000_000_000u128)
-        .await;
+        .await?;
 
-    let total_stake = interactor.get_total_active_stake().await;
+    let total_stake = interactor.get_total_active_stake().await?;
     assert_eq!(
         total_stake,
         RustBigUint::from(2_500_000_000_000_000_000_000u128)
     );
-    let user_active_stake = interactor.get_user_active_stake().await;
+    let user_active_stake = interactor.get_user_active_stake().await?;
     assert_eq!(
         user_active_stake,
         RustBigUint::from(1_250_000_000_000_000_000_000u128)
@@ -84,33 +89,46 @@ async fn cs_delegation_run_tests() {
     let delegator2 = interactor.delegator2.clone();
     interactor
         .delegate(&delegator2, 2_250_000_000_000_000_000_000u128)
-        .await;
+        .await?;
 
-    let total_stake = interactor.get_total_active_stake().await;
+    let total_stake = interactor.get_total_active_stake().await?;
     assert_eq!(
         total_stake,
         RustBigUint::from(4_750_000_000_000_000_000_000u128)
     );
-    let user_active_stake = interactor.get_user_active_stake().await;
+    let user_active_stake = interactor.get_user_active_stake().await?;
     assert_eq!(
         user_active_stake,
         RustBigUint::from(1_250_000_000_000_000_000_000u128)
     );
 
-    let _ = interactor.interactor.generate_blocks_until_epoch(10).await;
+    let _ = interactor
+        .interactor
+        .generate_blocks_until_epoch(10)
+        .await?;
 
-    interactor.claim_rewards(&delegator1).await;
+    interactor.claim_rewards(&delegator1).await?;
 
-    interactor.stake_nodes(vec![validator_1.public_key]).await;
-    let state = interactor.get_all_node_states().await;
+    interactor.stake_nodes(vec![validator_1.public_key]).await?;
+    let state = interactor.get_all_node_states().await?;
     assert_eq!(&state, "staked");
 
-    interactor.unstake_nodes(vec![validator_1.public_key]).await;
+    interactor
+        .unstake_nodes(vec![validator_1.public_key])
+        .await?;
     interactor
         .restake_unstaked_nodes(vec![validator_1.public_key])
-        .await;
-    interactor.unjail_nodes(vec![validator_1.public_key]).await;
+        .await?;
+    interactor
+        .unjail_nodes(vec![validator_1.public_key])
+        .await?;
 
-    interactor.unstake_nodes(vec![validator_1.public_key]).await;
-    interactor.unbond_nodes(vec![validator_1.public_key]).await;
+    interactor
+        .unstake_nodes(vec![validator_1.public_key])
+        .await?;
+    interactor
+        .unbond_nodes(vec![validator_1.public_key])
+        .await?;
+
+    Ok(())
 }
