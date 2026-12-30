@@ -1080,7 +1080,6 @@ dependencies = [
  "multiversx-sc-snippets",
  "serde",
  "tokio",
- "toml",
 ]
 
 [[package]]
@@ -2113,7 +2112,6 @@ dependencies = [
  "multiversx-sc-snippets",
  "serde",
  "tokio",
- "toml",
 ]
 
 [[package]]
@@ -5348,9 +5346,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "multiversx-sc-snippets",
- "serde",
  "tokio",
- "toml",
 ]
 
 [[package]]

@@ -1,13 +1,9 @@
 mod system_sc_interact_cli;
-mod system_sc_interact_config;
-mod system_sc_interact_state;
 
 use std::collections::HashMap;
 
 use clap::Parser;
 pub use system_sc_interact_cli::NftDummyAttributes;
-pub use system_sc_interact_config::Config;
-use system_sc_interact_state::State;
 
 use multiversx_sc_snippets::{
     imports::*,
@@ -17,7 +13,7 @@ use multiversx_sc_snippets::{
 pub async fn system_sc_interact_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut basic_interact = SysFuncCallsInteract::init(Config::load_config()?).await?;
+    let mut basic_interact = SysFuncCallsInteract::from_config().await?;
 
     let cli = system_sc_interact_cli::InteractCli::parse();
     match &cli.command {
@@ -225,31 +221,36 @@ pub struct SysFuncCallsInteract {
     pub interactor: Interactor,
     pub wallet_address: Bech32Address,
     pub other_wallet_address: Bech32Address,
-    #[allow(unused)]
-    pub state: State,
 }
 
 impl SysFuncCallsInteract {
-    pub async fn init(config: Config) -> InteractorResult<Self> {
-        let mut interactor = Interactor::try_new(config.gateway_uri())
-            .await?
-            .use_chain_simulator(config.is_chain_simulator())
-            .with_current_dir(env!("CARGO_MANIFEST_DIR"));
+    /// Connects as configured in the crate's `config.toml`.
+    pub async fn from_config() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let _: ConnectionConfig = interactor.load_config_toml().await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
+        let interactor = Interactor::empty()
+            .with_current_dir(env!("CARGO_MANIFEST_DIR"))
+            .with_config(config)
+            .await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Registers the test wallets on a connected interactor.
+    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
         let wallet_address = interactor
             .try_register_wallet(test_wallets::carol())
             .await?;
         let other_wallet_address = interactor.try_register_wallet(test_wallets::mike()).await?;
 
-        // generate blocks until ESDTSystemSCAddress is enabled
-        interactor
-            .try_generate_blocks_until_all_activations()
-            .await?;
-
         Ok(Self {
             interactor,
             wallet_address: wallet_address.into(),
             other_wallet_address: other_wallet_address.into(),
-            state: State::load_state()?,
         })
     }
 

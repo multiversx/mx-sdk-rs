@@ -1,19 +1,17 @@
 mod delegation_sc_interact_cli;
-mod delegation_sc_interact_config;
 mod delegation_sc_interact_state;
 
 use std::vec;
 
 use clap::Parser;
-pub use delegation_sc_interact_config::Config;
-use delegation_sc_interact_state::State;
+pub use delegation_sc_interact_state::State;
 
 use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
 
 pub async fn delegation_sc_interact_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interact = DelegateCallsInteract::new(Config::load_config()?).await?;
+    let mut interact = DelegateCallsInteract::from_config().await?;
 
     let cli = delegation_sc_interact_cli::InteractCli::parse();
     match cli.command {
@@ -139,32 +137,41 @@ pub struct DelegateCallsInteract {
     pub owner: Bech32Address,
     pub delegator1: Bech32Address,
     pub delegator2: Bech32Address,
-    pub state: State,
+    pub state: AutoSave<State>,
 }
 
 impl DelegateCallsInteract {
-    pub async fn new(config: Config) -> InteractorResult<Self> {
-        let mut interactor = Interactor::try_new(config.gateway_uri())
-            .await?
-            .use_chain_simulator(config.is_chain_simulator())
-            .with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let wallet_address = interactor
+    /// Connects as configured in the crate's `config.toml`, and loads its `state.toml`.
+    pub async fn from_config() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let _: ConnectionConfig = interactor.load_config_toml().await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
+        let interactor = Interactor::empty()
+            .with_current_dir(env!("CARGO_MANIFEST_DIR"))
+            .with_config(config)
+            .await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Registers the test wallets on a connected interactor, and loads the state.
+    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
+        let owner = interactor
             .try_register_wallet(test_wallets::alice())
             .await?;
         let delegator1 = interactor.try_register_wallet(test_wallets::bob()).await?;
         let delegator2 = interactor.try_register_wallet(test_wallets::dan()).await?;
-
-        // generate blocks until ESDTSystemSCAddress is enabled
-        interactor
-            .try_generate_blocks_until_all_activations()
-            .await?;
+        let state = interactor.load_state::<State>()?;
 
         Ok(Self {
             interactor,
-            owner: wallet_address.into(),
+            owner: owner.into(),
             delegator1: delegator1.into(),
             delegator2: delegator2.into(),
-            state: State::load_state()?,
+            state,
         })
     }
 

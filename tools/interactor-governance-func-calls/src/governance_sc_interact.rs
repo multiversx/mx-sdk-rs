@@ -1,17 +1,15 @@
 mod governance_sc_interact_cli;
-mod governance_sc_interact_config;
 mod governance_sc_interact_state;
 
 use clap::Parser;
-pub use governance_sc_interact_config::Config;
-use governance_sc_interact_state::State;
+pub use governance_sc_interact_state::State;
 
 use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
 
 pub async fn governance_sc_interact_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interactor = GovernanceCallsInteract::new(Config::load_config()?).await?;
+    let mut interactor = GovernanceCallsInteract::from_config().await?;
 
     let cli = governance_sc_interact_cli::InteractCli::parse();
     match cli.command {
@@ -78,26 +76,35 @@ pub struct GovernanceCallsInteract {
     pub user1: Bech32Address,
     pub user2: Bech32Address,
     pub delegator: Bech32Address,
-    pub state: State,
+    pub state: AutoSave<State>,
 }
 
 impl GovernanceCallsInteract {
-    pub async fn new(config: Config) -> InteractorResult<Self> {
-        let mut interactor = Interactor::try_new(config.gateway_uri())
-            .await?
-            .use_chain_simulator(config.is_chain_simulator())
-            .with_current_dir(env!("CARGO_MANIFEST_DIR"));
+    /// Connects as configured in the crate's `config.toml`, and loads its `state.toml`.
+    pub async fn from_config() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let _: ConnectionConfig = interactor.load_config_toml().await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
+        let interactor = Interactor::empty()
+            .with_current_dir(env!("CARGO_MANIFEST_DIR"))
+            .with_config(config)
+            .await?;
+        Self::with_interactor(interactor).await
+    }
+
+    /// Registers the test wallets on a connected interactor, and loads the state.
+    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
         let owner = interactor.try_register_wallet(test_wallets::eve()).await?;
         let user1 = interactor.try_register_wallet(test_wallets::mike()).await?;
         let user2 = interactor.try_register_wallet(test_wallets::judy()).await?;
         let delegator = interactor
             .try_register_wallet(test_wallets::heidi())
             .await?;
-
-        // generate blocks until ESDTSystemSCAddress is enabled
-        interactor
-            .try_generate_blocks_until_all_activations()
-            .await?;
+        let state = interactor.load_state::<State>()?;
 
         Ok(Self {
             interactor,
@@ -105,7 +112,7 @@ impl GovernanceCallsInteract {
             user1: user1.into(),
             user2: user2.into(),
             delegator: delegator.into(),
-            state: State::load_state()?,
+            state,
         })
     }
 
