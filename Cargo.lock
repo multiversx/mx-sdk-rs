@@ -273,7 +273,6 @@ version = "0.0.0"
 dependencies = [
  "basic-features",
  "clap",
- "multiversx-sc-meta",
  "multiversx-sc-snippets",
  "serde",
  "serial_test",
