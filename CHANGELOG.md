@@ -65,6 +65,7 @@ And crate group being released requires all crate groups downstream to be releas
 - Rust VM, `bls` feature:
 	- Upgraded `multiversx-bls` to the audited version, which bundles the same BLS library version as the node (`bls-go-binary` v1.37.0). On x86_64 Linux and Windows, linking now needs the `libstdc++` of GCC 11 or newer;
 	- BLS input checks now come from `multiversx-bls`, where they are tested against `mx-chain-crypto-go`. Removed the unused `G2_STR` constant;
+	- Removed `BLS_MUTEX`: `multiversx-bls` can now be used from several threads without external locking;
 
 
 ### [sc 0.66.3] - 2026-11-09

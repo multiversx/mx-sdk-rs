@@ -1,15 +1,9 @@
-use std::sync::Mutex;
-
 use multiversx_bls::{BlsError, G1, G2, SecretKey};
-
-pub static BLS_MUTEX: Mutex<()> = Mutex::new(());
 
 pub fn verify_bls(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     if message.is_empty() {
         return false;
     }
-
-    let _bls_guard = BLS_MUTEX.lock().unwrap();
 
     let public_key = match G2::from_serialized(key) {
         Ok(pk) => pk,
@@ -38,8 +32,6 @@ pub fn verify_bls_aggregated_signature(
     if message.is_empty() {
         return false;
     }
-
-    let _bls_guard = BLS_MUTEX.lock().unwrap();
 
     let public_keys = match keys
         .iter()
@@ -82,8 +74,6 @@ pub fn create_aggregated_signature(
 ) -> Result<(G1, Vec<G2>), BlsError> {
     let mut public_keys = Vec::with_capacity(pk_size);
     let mut signatures = Vec::with_capacity(pk_size);
-
-    let _bls_guard = BLS_MUTEX.lock().unwrap();
 
     for _ in 0..pk_size {
         let mut secret_key = SecretKey::default();
