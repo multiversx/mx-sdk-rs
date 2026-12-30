@@ -106,10 +106,14 @@ impl VMOutputApi {
         }
     }
 
-    pub fn return_data_base64_decode(&self) -> Vec<Vec<u8>> {
+    /// Decodes the return data from base64. Fails if the gateway sent a value that is not valid base64.
+    pub fn return_data_base64_decode(&self) -> anyhow::Result<Vec<Vec<u8>>> {
         self.return_data()
             .iter()
-            .map(|d| base64_decode(d).expect("invalid base64 in return data"))
+            .map(|d| {
+                base64_decode(d)
+                    .map_err(|err| anyhow::anyhow!("invalid base64 in return data {d:?}: {err}"))
+            })
             .collect()
     }
 

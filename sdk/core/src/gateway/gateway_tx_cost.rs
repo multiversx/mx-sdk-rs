@@ -1,7 +1,6 @@
 use crate::data::transaction::{ResponseTxCost, Transaction, TxCostResponseData};
-use anyhow::anyhow;
 
-use super::{COST_TRANSACTION_ENDPOINT, GatewayRequest, GatewayRequestType};
+use super::{COST_TRANSACTION_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType};
 
 /// Verifies the cost of a transaction.
 ///
@@ -25,9 +24,9 @@ impl GatewayRequest for GetTxCost<'_> {
         COST_TRANSACTION_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b),
         }
     }

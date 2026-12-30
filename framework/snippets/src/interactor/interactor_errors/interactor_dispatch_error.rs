@@ -1,15 +1,15 @@
 use std::fmt;
 
 use multiversx_sc_scenario::scenario_model::{TxExpectMismatch, TxResponseStatus};
-use multiversx_sdk::chain_core::types::GasResult;
+use multiversx_sdk::{chain_core::types::GasResult, gateway::GatewayError};
 
-use super::TxOutputTarget;
+use super::InvalidResponse;
+use crate::TxOutputTarget;
 
 /// Everything that can prevent `dispatch()` from producing the handled result of a transaction.
 ///
 /// On-chain failures only end up here when no result handler took responsibility for them
 /// (e.g. `ReturnsHandledOrError` or `ExpectError`).
-#[derive(Debug)]
 pub enum DispatchError {
     /// The transaction was written and/or sent, but not executed, or its result was not awaited.
     ///
@@ -30,17 +30,37 @@ pub enum DispatchError {
     /// Its outcome is unknown: it may still execute, successfully or not.
     ResultTimeout { tx_hash: String },
 
+    /// The transaction was executed, but its result, as returned by the gateway, could not be decoded.
+    ///
+    /// Its outcome is known to the network, but not to the interactor: check it by its hash.
+    InvalidResponse {
+        tx_hash: String,
+        error: InvalidResponse,
+    },
+
     /// Gas simulation could not produce an estimate (failed or out of gas).
     Simulate(GasResult),
 
-    /// Broadcasting, fetching the transaction, generating blocks, or any other gateway failure.
-    Gateway(anyhow::Error),
+    /// A gateway request failed: retrieving the nonce, simulating, broadcasting,
+    /// generating blocks, or fetching the result.
+    Gateway {
+        /// What was being done, e.g. "broadcast the transaction"; displayed after "failed to".
+        action: String,
+        error: GatewayError,
+    },
 
     /// Writing the transaction output.
     Io(std::io::Error),
 }
 
 impl DispatchError {
+    pub fn gateway(action: impl Into<String>, error: GatewayError) -> Self {
+        DispatchError::Gateway {
+            action: action.into(),
+            error,
+        }
+    }
+
     /// True if the transaction was written and/or sent as requested, but not executed.
     pub fn is_interrupted(&self) -> bool {
         matches!(self, DispatchError::Interrupted(_))
@@ -58,22 +78,34 @@ impl fmt::Display for DispatchError {
                 f,
                 "transaction {tx_hash} was sent, but its result could not be retrieved; its outcome is unknown"
             ),
+            DispatchError::InvalidResponse { tx_hash, error } => write!(
+                f,
+                "transaction {tx_hash} was executed, but its result could not be decoded: {error}"
+            ),
             DispatchError::Simulate(gas_result) => match gas_result {
                 GasResult::GasUsed(gas) => write!(f, "unexpected gas simulation result: {gas}"),
                 GasResult::OutOfGas => write!(f, "gas simulation failed: out of gas"),
                 GasResult::Failed(message) => write!(f, "gas simulation failed: {message}"),
             },
-            DispatchError::Gateway(err) => write!(f, "gateway error: {err:#}"),
+            DispatchError::Gateway { action, error } => write!(f, "failed to {action}: {error}"),
             DispatchError::Io(err) => write!(f, "failed to write transaction output: {err}"),
         }
+    }
+}
+
+/// Same as `Display`, so that `unwrap()` and a `main` returning the error print the message.
+impl fmt::Debug for DispatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
 impl std::error::Error for DispatchError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            DispatchError::Gateway(err) => Some(err.as_ref()),
+            DispatchError::Gateway { error, .. } => Some(error),
             DispatchError::Io(err) => Some(err),
+            DispatchError::InvalidResponse { error, .. } => Some(error),
             _ => None,
         }
     }

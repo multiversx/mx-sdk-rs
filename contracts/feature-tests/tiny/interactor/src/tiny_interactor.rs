@@ -17,8 +17,11 @@ impl InteractorConfig for Config {
         &self.connection
     }
 
-    fn register_wallets(&self) -> Vec<Wallet> {
-        vec![self.owner.wallet().clone(), self.wallet.wallet().clone()]
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        Ok(vec![
+            self.owner.load()?.clone(),
+            self.wallet.load()?.clone(),
+        ])
     }
 }
 
@@ -39,10 +42,10 @@ impl State {
 
 const CODE_PATH: FilePath = FilePath("../tiny.wasm");
 
-pub async fn tiny_interactor_cli() {
+pub async fn tiny_interactor_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut basic_interact = TinyInteractor::new().await;
+    let mut basic_interact = TinyInteractor::new().await?;
 
     let cli = tiny_interactor_cli::InteractCli::parse();
     match &cli.command {
@@ -54,6 +57,8 @@ pub async fn tiny_interactor_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct TinyInteractor {
@@ -63,15 +68,15 @@ pub struct TinyInteractor {
 }
 
 impl TinyInteractor {
-    pub async fn new() -> Self {
+    pub async fn new() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        Self {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(Self {
             interactor,
             config,
             state,
-        }
+        })
     }
 
     pub async fn generate_blocks(&self, num_blocks: i32) {

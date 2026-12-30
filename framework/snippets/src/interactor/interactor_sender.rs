@@ -6,10 +6,19 @@ use multiversx_sdk::chain_core::std::Bech32Hrp;
 use multiversx_sdk::data::account::Account;
 use multiversx_sdk::data::esdt::EsdtBalance;
 use multiversx_sdk::gateway::{
-    GatewayAsyncService, GetAccountEsdtTokensRequest, GetAccountRequest, GetAccountStorageRequest,
+    GatewayAsyncService, GatewayError, GetAccountEsdtTokensRequest, GetAccountRequest,
+    GetAccountStorageRequest,
 };
 
-use crate::InteractorBase;
+use crate::{DispatchError, InteractorBase, InteractorError, InteractorResult, SigningError};
+
+fn account_request_error(
+    err: GatewayError,
+    what: &str,
+    address: &Bech32Address,
+) -> InteractorError {
+    InteractorError::gateway(format!("retrieve the {what} of {address}"), err)
+}
 
 /// A user account registered as a transaction sender.
 ///
@@ -31,73 +40,149 @@ impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
-    pub async fn recall_nonce(&self, address: &Address) -> u64 {
+    /// Fetches the account nonce from the network.
+    pub async fn recall_nonce(&self, address: &Address) -> Result<u64, DispatchError> {
+        let address = address.to_bech32(self.get_hrp());
         let account = self
             .proxy()
-            .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
+            .request(GetAccountRequest::new(&address))
             .await
-            .expect("failed to retrieve account nonce");
+            .map_err(|err| {
+                DispatchError::gateway(format!("retrieve the nonce of {address}"), err)
+            })?;
 
-        account.nonce
+        Ok(account.nonce)
     }
 
+    /// Fetches an account from the network.
+    pub async fn try_get_account(&self, address: &Address) -> InteractorResult<Account> {
+        let address = address.to_bech32(self.get_hrp());
+        self.proxy()
+            .request(GetAccountRequest::new(&address))
+            .await
+            .map_err(|err| account_request_error(err, "account", &address))
+    }
+
+    /// Fetches an account from the network.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account`].
     pub async fn get_account(&self, address: &Address) -> Account {
-        self.proxy()
-            .request(GetAccountRequest::new(&address.to_bech32(self.get_hrp())))
+        self.try_get_account(address)
             .await
-            .expect("failed to retrieve account")
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
-    pub async fn get_account_storage(&self, address: &Address) -> HashMap<String, String> {
+    /// Fetches the storage of an account, as hex-encoded key-value pairs.
+    pub async fn try_get_account_storage(
+        &self,
+        address: &Address,
+    ) -> InteractorResult<HashMap<String, String>> {
+        let address = address.to_bech32(self.get_hrp());
         self.proxy()
-            .request(GetAccountStorageRequest::new(
-                &address.to_bech32(self.get_hrp()),
-            ))
+            .request(GetAccountStorageRequest::new(&address))
             .await
-            .expect("failed to retrieve account")
+            .map_err(|err| account_request_error(err, "storage", &address))
+    }
+
+    /// Fetches the storage of an account, as hex-encoded key-value pairs.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account_storage`].
+    pub async fn get_account_storage(&self, address: &Address) -> HashMap<String, String> {
+        self.try_get_account_storage(address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    /// Fetches the on-chain owner of `contract` and returns it as a [`Bech32Address`]
+    /// if that owner is a registered wallet, or `None` otherwise
+    /// (also when the gateway returns an owner address that is not valid bech32).
+    pub async fn try_get_registered_owner(
+        &self,
+        contract: &Address,
+    ) -> InteractorResult<Option<Bech32Address>> {
+        let account = self.try_get_account(contract).await?;
+        let Some(owner_str) = account.owner_address.filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        let Ok(owner) = Bech32Address::try_from_bech32_string(owner_str.clone()) else {
+            log::warn!(
+                "the gateway returned an invalid owner address {owner_str:?} for contract {}",
+                contract.to_bech32(self.get_hrp())
+            );
+            return Ok(None);
+        };
+        if self.is_registered_wallet(owner.as_address()) {
+            Ok(Some(owner))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Fetches the on-chain owner of `contract` and returns it as a [`Bech32Address`]
     /// if that owner is a registered wallet, or `None` otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_registered_owner`].
     pub async fn get_registered_owner(&self, contract: &Address) -> Option<Bech32Address> {
-        let account = self.get_account(contract).await;
-        let owner_str = account.owner_address.filter(|s| !s.is_empty())?;
-        let owner = Bech32Address::from_bech32_string(owner_str);
-        if self.is_registered_wallet(owner.as_address()) {
-            Some(owner)
-        } else {
-            None
-        }
+        self.try_get_registered_owner(contract)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
-    pub async fn get_account_esdt(&self, address: &Address) -> HashMap<String, EsdtBalance> {
+    /// Fetches the ESDT balances of an account, by token identifier.
+    pub async fn try_get_account_esdt(
+        &self,
+        address: &Address,
+    ) -> InteractorResult<HashMap<String, EsdtBalance>> {
+        let address = address.to_bech32(self.get_hrp());
         self.proxy()
-            .request(GetAccountEsdtTokensRequest::new(
-                &address.to_bech32(self.get_hrp()),
-            ))
+            .request(GetAccountEsdtTokensRequest::new(&address))
             .await
-            .expect("failed to retrieve account")
+            .map_err(|err| account_request_error(err, "ESDT tokens", &address))
+    }
+
+    /// Fetches the ESDT balances of an account, by token identifier.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the request fails. See [`Self::try_get_account_esdt`].
+    pub async fn get_account_esdt(&self, address: &Address) -> HashMap<String, EsdtBalance> {
+        self.try_get_account_esdt(address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Sets the transaction nonce: the overridden one, if any,
     /// otherwise the network nonce, or the one after `last_sent_nonce`, if higher.
     ///
     /// Assumes that the transaction sender has already been set.
-    pub async fn set_tx_nonce(&mut self, transaction: &mut Transaction) {
+    pub async fn set_tx_nonce(
+        &mut self,
+        transaction: &mut Transaction,
+    ) -> Result<(), DispatchError> {
         let sender_address = transaction.sender.as_address();
 
-        let nonce = self.resolve_tx_nonce(sender_address).await;
+        let nonce = self.resolve_tx_nonce(sender_address).await?;
 
         transaction.nonce = nonce;
         eprintln!("-- tx nonce: {}", transaction.nonce);
+        Ok(())
     }
 
-    pub(crate) async fn resolve_tx_nonce(&mut self, sender_address: &Address) -> u64 {
+    pub(crate) async fn resolve_tx_nonce(
+        &mut self,
+        sender_address: &Address,
+    ) -> Result<u64, DispatchError> {
         if let Some(nonce) = self.override_next_tx_nonce.take() {
             eprintln!("sender's overridden nonce: {nonce}");
-            nonce
+            Ok(nonce)
         } else {
-            let recalled = self.recall_nonce(sender_address).await;
+            let recalled = self.recall_nonce(sender_address).await?;
             let after_last_sent = self
                 .sender_map
                 .get(sender_address)
@@ -108,11 +193,11 @@ where
                     eprintln!(
                         "sender's nonce: {next} (recalled {recalled}, previous transactions still pending)"
                     );
-                    next
+                    Ok(next)
                 }
                 _ => {
                     eprintln!("sender's recalled nonce: {recalled}");
-                    recalled
+                    Ok(recalled)
                 }
             }
         }
@@ -136,42 +221,47 @@ where
     /// `relayer_signature` field if its wallet is registered. If only a relayer
     /// address is present, the transaction is left without a relayer signature.
     ///
-    /// # Panics
-    ///
-    /// Panics if the sender's wallet is not registered.
-    pub fn sign_tx(&self, transaction: &mut Transaction) {
-        self.sign_tx_for_sender(transaction);
-        self.sign_tx_for_relayer(transaction);
+    /// Fails if the sender's wallet is not registered, or if a wallet cannot sign.
+    pub fn sign_tx(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
+        self.sign_tx_for_sender(transaction)?;
+        self.sign_tx_for_relayer(transaction)
     }
 
-    fn sign_tx_for_sender(&self, transaction: &mut Transaction) {
-        // read
+    fn sign_tx_for_sender(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
         let sender = self
             .sender_map
             .get(transaction.sender.as_address())
-            .expect("the wallet that was supposed to sign is not registered");
+            .ok_or_else(|| SigningError::NotRegistered(Box::new(transaction.sender.clone())))?;
 
-        // sign
-        let signature = sender
-            .wallet
-            .sign_tx(transaction)
-            .expect("failed to sign transaction");
+        let signature =
+            sender
+                .wallet
+                .sign_tx(transaction)
+                .map_err(|source| SigningError::Failed {
+                    address: Box::new(transaction.sender.clone()),
+                    source,
+                })?;
         transaction.signature = Some(signature);
+        Ok(())
     }
 
     /// Signs the transaction as the relayer (adds `relayer_signature`).
-    fn sign_tx_for_relayer(&self, transaction: &mut Transaction) {
+    fn sign_tx_for_relayer(&self, transaction: &mut Transaction) -> Result<(), SigningError> {
         let Some(relayer_address) = &transaction.relayer else {
-            return;
+            return Ok(());
         };
         let Some(relayer) = self.sender_map.get(relayer_address.as_address()) else {
-            return;
+            return Ok(());
         };
         let sig = relayer
             .wallet
             .sign_tx(transaction)
-            .expect("failed to sign as relayer");
+            .map_err(|source| SigningError::Failed {
+                address: Box::new(relayer_address.clone()),
+                source,
+            })?;
         transaction.relayer_signature = Some(sig);
+        Ok(())
     }
 }
 
@@ -187,7 +277,10 @@ mod tests {
         let mut interactor = Interactor::empty();
         interactor.override_next_tx_nonce = Some(42);
 
-        assert_eq!(interactor.resolve_tx_nonce(&Address::zero()).await, 42);
+        assert_eq!(
+            interactor.resolve_tx_nonce(&Address::zero()).await.unwrap(),
+            42
+        );
         assert_eq!(interactor.override_next_tx_nonce, None);
     }
 
@@ -211,7 +304,7 @@ mod tests {
             relayer_signature: None,
         };
 
-        interactor.sign_tx_for_relayer(&mut transaction);
+        interactor.sign_tx_for_relayer(&mut transaction).unwrap();
 
         assert!(transaction.relayer_signature.is_none());
     }

@@ -12,6 +12,7 @@ mod gateway_chain_simulator_blocks;
 mod gateway_chain_simulator_send_funds;
 mod gateway_chain_simulator_set_state;
 mod gateway_chain_simulator_set_state_overwrite;
+mod gateway_error;
 mod gateway_network_config;
 mod gateway_network_economics;
 mod gateway_network_status;
@@ -41,6 +42,7 @@ pub use gateway_chain_simulator_blocks::ChainSimulatorGenerateBlocksRequest;
 pub use gateway_chain_simulator_send_funds::ChainSimulatorSendFundsRequest;
 pub use gateway_chain_simulator_set_state::{ChainSimulatorSetStateRequest, SetStateAccount};
 pub use gateway_chain_simulator_set_state_overwrite::ChainSimulatorSetStateOverwriteRequest;
+pub use gateway_error::GatewayError;
 pub use gateway_network_config::NetworkConfigRequest;
 pub use gateway_network_economics::NetworkEconimicsRequest;
 pub use gateway_network_status::NetworkStatusRequest;
@@ -147,7 +149,7 @@ pub trait GatewayRequest {
         None
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result>;
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError>;
 }
 
 /// Sends [`GatewayRequest`]s to a gateway, or to the MultiversX API, depending on the URI it was created from.
@@ -160,7 +162,7 @@ pub trait GatewayAsyncService {
     fn request<G>(
         &self,
         request: G,
-    ) -> impl std::future::Future<Output = anyhow::Result<G::Result>>
+    ) -> impl std::future::Future<Output = Result<G::Result, GatewayError>>
     where
         G: GatewayRequest;
 

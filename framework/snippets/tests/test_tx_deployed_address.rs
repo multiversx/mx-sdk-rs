@@ -55,7 +55,8 @@ fn test_deployed_address() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
     let opt_address = tx_response
         .new_deployed_address
         .map(|address| address.to_bech32_default().bech32);
@@ -124,7 +125,8 @@ fn test_deployed_address_should_be_none_if_not_a_sc_deployment_tx() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
     let opt_address = tx_response.new_deployed_address;
 
     let expected: Option<Address> = None;

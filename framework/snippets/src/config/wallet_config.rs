@@ -8,6 +8,7 @@ use crate::sdk::{
 };
 
 use super::ConfigPath;
+use crate::WalletError;
 
 /// Raw helper used only for serde deserialization.
 #[derive(Deserialize)]
@@ -103,6 +104,26 @@ impl WalletConfig {
         }
     }
 
+    /// Creates a `WalletConfig` from a JSON keystore file and its password.
+    ///
+    /// Loading fails with [`WalletError::MissingPassword`] if the password is `None`.
+    pub fn from_keyfile(path: impl Into<PathBuf>, password: Option<String>) -> Self {
+        WalletConfig {
+            keyfile: Some(path.into()),
+            keystore_password: password,
+            ..Self::blank()
+        }
+    }
+
+    /// Creates a `WalletConfig` that signs with a Ledger device, at the given address index.
+    pub fn from_ledger(address_index: u32) -> Self {
+        WalletConfig {
+            ledger: true,
+            ledger_address_index: address_index,
+            ..Self::blank()
+        }
+    }
+
     /// Creates a `WalletConfig` from a bech32 address, with no signing capability.
     ///
     /// Only usable on networks that accept any signature, see
@@ -114,64 +135,102 @@ impl WalletConfig {
         }
     }
 
-    /// Returns the wallet, loading and caching it on first call.
+    /// Loads the wallet and caches it; later calls return the cached wallet.
     ///
     /// Priority: `test_wallet` > `pem` > `keyfile` > `ledger` > `no_sig`.
-    /// Panics if none of the sources are set, or if loading fails.
+    /// A failed load is not cached: the next call tries again.
+    pub fn load(&self) -> Result<&Wallet, WalletError> {
+        if let Some(wallet) = self.cache.get() {
+            return Ok(wallet);
+        }
+        let wallet = self.load_wallet()?;
+        Ok(self.cache.get_or_init(|| wallet))
+    }
+
+    /// Returns the wallet, loading it on first use.
+    ///
+    /// Wallets listed in [`InteractorConfig::register_wallets`](crate::InteractorConfig::register_wallets)
+    /// are loaded when the config is, so this only loads, and can only fail, for the others.
+    ///
+    /// # Panics
+    ///
+    /// Panics if loading fails. See [`WalletConfig::load`].
     pub fn wallet(&self) -> &Wallet {
-        self.cache.get_or_init(|| self.load_wallet())
+        self.load().unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Returns the on-chain address derived from this wallet config.
+    ///
+    /// # Panics
+    ///
+    /// Panics if loading fails, like [`WalletConfig::wallet`].
     pub fn address(&self) -> Bech32Address {
         self.wallet().to_bech32()
     }
 
-    fn load_wallet(&self) -> Wallet {
+    fn load_wallet(&self) -> Result<Wallet, WalletError> {
         if let Some(name) = &self.test_wallet {
             test_wallets::by_name(name.as_str())
-                .unwrap_or_else(|| panic!("unknown test wallet name: '{name}'"))
+                .ok_or_else(|| WalletError::UnknownTestWallet { name: name.clone() })
         } else if let Some(pem) = &self.pem {
-            Wallet::from_pem_file(pem).expect("failed to load PEM wallet")
+            Wallet::from_pem_file(pem).map_err(|source| WalletError::Pem {
+                path: pem.clone(),
+                source,
+            })
         } else if let Some(keyfile) = &self.keyfile {
-            let password = self
-                .keystore_password
-                .as_deref()
-                .expect("keystore_password is required when using keyfile");
-            let keystore = Keystore::from_file(keyfile).expect("failed to load keystore file");
+            let password =
+                self.keystore_password
+                    .as_deref()
+                    .ok_or_else(|| WalletError::MissingPassword {
+                        path: keyfile.clone(),
+                    })?;
+            let keystore =
+                Keystore::from_file(keyfile).map_err(|source| WalletError::Keystore {
+                    path: keyfile.clone(),
+                    source,
+                })?;
             keystore
                 .decrypt_wallet(password)
-                .expect("failed to decrypt wallet")
+                .map_err(|source| WalletError::Decrypt {
+                    path: keyfile.clone(),
+                    source,
+                })
         } else if self.ledger {
             self.load_ledger_wallet()
         } else if let Some(address) = &self.no_sig {
-            Bech32Address::from_bech32_str(address.as_str()).into()
+            Bech32Address::try_from_bech32_string(address.clone())
+                .map(Wallet::from)
+                .map_err(|source| WalletError::InvalidAddress {
+                    address: address.clone(),
+                    source,
+                })
         } else {
-            panic!(
-                "WalletConfig requires one of: `test_wallet`, `pem`, `keyfile`, `ledger`, or `no_sig`"
-            )
+            Err(WalletError::NoSource)
         }
     }
 
     #[cfg(feature = "ledger")]
-    fn load_ledger_wallet(&self) -> Wallet {
+    fn load_ledger_wallet(&self) -> Result<Wallet, WalletError> {
         use crate::sdk::wallet::ledger::LedgerApp;
-        use multiversx_sdk::chain_core::std::Bech32Hrp;
 
-        let mut app = LedgerApp::new().expect("failed to connect to Ledger device");
+        let ledger_error = |err| WalletError::Ledger(Box::new(err));
+        let mut app = LedgerApp::new().map_err(ledger_error)?;
         let bech32_str = app
             .get_address(self.ledger_address_index)
-            .expect("failed to get address from Ledger");
-        let bech32_addr =
-            multiversx_sdk::chain_core::std::Bech32Address::from_bech32_string(bech32_str);
-        let hrp: Bech32Hrp = bech32_addr.hrp;
-        let address = bech32_addr.address;
-        Wallet::new_ledger(address, hrp, self.ledger_address_index)
+            .map_err(ledger_error)?;
+        let bech32_addr = Bech32Address::try_from_bech32_string(bech32_str).map_err(|err| {
+            WalletError::Ledger(format!("the device returned an invalid address: {err}").into())
+        })?;
+        Ok(Wallet::new_ledger(
+            bech32_addr.address,
+            bech32_addr.hrp,
+            self.ledger_address_index,
+        ))
     }
 
     #[cfg(not(feature = "ledger"))]
-    fn load_ledger_wallet(&self) -> Wallet {
-        panic!("Ledger support is not compiled in; rebuild with the `ledger` feature enabled")
+    fn load_ledger_wallet(&self) -> Result<Wallet, WalletError> {
+        Err(WalletError::LedgerUnsupported)
     }
 }
 

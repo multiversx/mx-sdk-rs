@@ -1,8 +1,11 @@
 use crate::{InteractorBase, SimulateGas, network_response, sdk::data::transaction::Transaction};
 use multiversx_sdk::{
-    chain_core::types::ReturnCode,
+    chain_core::types::{GasResult, ReturnCode},
     data::transaction::ApiTransactionResult,
-    gateway::{GatewayAsyncService, SimulateTxRequest},
+    gateway::{
+        ChainSimulatorGenerateBlocksRequest, GatewayAsyncService, GatewayError, SendTxRequest,
+        SimulateTxRequest,
+    },
     retrieve_tx_on_network,
 };
 use serde::Serialize;
@@ -10,8 +13,8 @@ use serde::Serialize;
 use multiversx_sc_scenario::scenario_model::{Checkable, TxExpect, TxResponse, U64Value};
 
 use super::{
-    DispatchError, ExplorerUrl, InvalidTx, ResultHandlerError, TxInterrupted, TxKind, TxOutputFile,
-    TxOutputTarget, TxReport,
+    DispatchError, ExplorerUrl, InteractorResult, InvalidTx, ResultHandlerError, TxInterrupted,
+    TxKind, TxOutputFile, TxOutputTarget, TxReport,
 };
 
 impl<GatewayProxy> InteractorBase<GatewayProxy>
@@ -40,11 +43,8 @@ where
         &self,
         transaction: &Transaction,
         kind: TxKind,
-    ) -> anyhow::Result<String> {
-        let result = self
-            .proxy()
-            .request(multiversx_sdk::gateway::SendTxRequest(transaction))
-            .await;
+    ) -> Result<String, GatewayError> {
+        let result = self.proxy().request(SendTxRequest(transaction)).await;
         match result {
             Ok(tx_hash) => {
                 log::info!("{kind} tx hash: {tx_hash}");
@@ -52,10 +52,9 @@ where
                 Ok(tx_hash)
             }
             Err(err) => {
-                let error = anyhow::anyhow!("{kind} error: {err}");
-                eprintln!("{error}");
-                log::error!("{error}");
-                Err(error)
+                eprintln!("{kind} error: {err}");
+                log::error!("{kind} error: {err}");
+                Err(err)
             }
         }
     }
@@ -64,10 +63,31 @@ where
     pub async fn sign_and_dispatch(
         &mut self,
         mut transaction: Transaction,
-    ) -> Result<TxResponse, DispatchError> {
-        self.sign_tx(&mut transaction);
-        self.dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
+    ) -> InteractorResult<TxResponse> {
+        self.sign_tx(&mut transaction)?;
+        let tx_response = self
+            .dispatch_and_check(&transaction, TxKind::Other, Some(&TxExpect::ok()))
+            .await?;
+        Ok(tx_response)
+    }
+
+    /// Simulates `transaction` on the gateway, then prints and logs the result.
+    ///
+    /// A simulation that fails or runs out of gas is still an `Ok` [`GasResult`];
+    /// the error is for when the gateway could not run it.
+    pub(crate) async fn simulate_tx_gas(
+        &self,
+        transaction: &Transaction,
+        kind: TxKind,
+    ) -> Result<GasResult, DispatchError> {
+        let gas_result = self
+            .proxy()
+            .request(SimulateTxRequest(transaction))
             .await
+            .map_err(|err| DispatchError::gateway(format!("simulate the {kind}"), err))?;
+        eprintln!("Gas simulation for the {kind}: {gas_result}.");
+        log::info!("Gas simulation for the {kind}: {gas_result}.");
+        Ok(gas_result)
     }
 
     /// If `gas_limit` is the simulate-gas marker, replaces it with the simulated gas
@@ -77,26 +97,21 @@ where
         transaction: &mut Transaction,
         gas_limit: &mut U64Value,
         kind: TxKind,
-    ) -> Result<(), DispatchError> {
+    ) -> InteractorResult<()> {
         if !SimulateGas::is_mandos_simulate_gas_marker(gas_limit) {
             return Ok(());
         }
 
-        let sim_result = self
-            .proxy()
-            .request(SimulateTxRequest(&*transaction))
-            .await
-            .map_err(DispatchError::Gateway)?;
-        eprintln!("Gas simulation for the {kind}: {sim_result}.");
+        let sim_result = self.simulate_tx_gas(transaction, kind).await?;
         let Some(sim_gas) = sim_result.gas_used() else {
-            return Err(DispatchError::Simulate(sim_result));
+            return Err(DispatchError::Simulate(sim_result).into());
         };
         let gas = SimulateGas::adjust_simulated_gas(sim_gas);
         *gas_limit = gas.into();
         transaction.gas_limit = gas;
 
         // sign again, because gas changed
-        self.sign_tx(transaction);
+        self.sign_tx(transaction)?;
         Ok(())
     }
 
@@ -111,7 +126,8 @@ where
     /// 6. Wait for the result. If the gateway polling gives up, the outcome is unknown: `ResultTimeout`.
     /// 7. Save the output file (after sending), with the hash and the result.
     ///    This also happens if waiting failed, so that the hash is not lost.
-    /// 8. Report the result, if `settings.report` says so, and return the response,
+    /// 8. Parse the result ([`DispatchError::InvalidResponse`] if it cannot be decoded),
+    ///    report it, if `settings.report` says so, and return the response,
     ///    which is not checked: that is up to the caller.
     ///
     /// The callers (`sc_call_dispatch`, `sc_deploy_dispatch`, `transfer_dispatch`, the CLI) run the steps
@@ -144,7 +160,7 @@ where
         let tx_hash = self
             .broadcast_transaction(transaction, kind)
             .await
-            .map_err(DispatchError::Gateway)?;
+            .map_err(|err| DispatchError::gateway(format!("broadcast the {kind}"), err))?;
         output.emitted_transaction_hash = tx_hash.clone();
         self.record_sent_nonce(transaction);
 
@@ -165,7 +181,9 @@ where
 
         // 8
         let (tx_on_network, return_code) = wait_result?;
-        let tx_response = network_response::parse_tx_response(tx_on_network, return_code);
+        let tx_hash = output.emitted_transaction_hash.clone();
+        let tx_response = network_response::parse_tx_response(tx_on_network, return_code)
+            .map_err(|error| DispatchError::InvalidResponse { tx_hash, error })?;
         if settings.report == TxReport::Results {
             print_tx_results(&tx_response);
         }
@@ -176,7 +194,7 @@ where
     ///
     /// The part of the algorithm that is the same for SC calls, deploys, transfers and the CLI.
     /// A failed transaction is an error, unless `expect` says otherwise.
-    /// See [`Self::dispatch_signed_tx`] for the steps.
+    /// See `dispatch_signed_tx` for the steps.
     pub async fn dispatch_and_check(
         &mut self,
         transaction: &Transaction,
@@ -209,13 +227,38 @@ where
         &self,
         tx_hash: String,
     ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
-        self.generate_blocks_until_tx_processed(&tx_hash)
-            .await
-            .map_err(DispatchError::Gateway)?;
+        if self.use_chain_simulator {
+            self.proxy()
+                .request(ChainSimulatorGenerateBlocksRequest::until_tx_processed(
+                    &tx_hash,
+                ))
+                .await
+                .map_err(|err| {
+                    DispatchError::gateway(
+                        format!("generate blocks until transaction {tx_hash} is processed"),
+                        err,
+                    )
+                })?;
+        }
+        self.retrieve_tx_result(tx_hash).await
+    }
+
+    /// The transaction result, as retrieved from the network, without generating blocks first.
+    ///
+    /// A polling timeout is [`DispatchError::ResultTimeout`], see [`Self::wait_for_tx_result`].
+    pub(crate) async fn retrieve_tx_result(
+        &self,
+        tx_hash: String,
+    ) -> Result<(ApiTransactionResult, ReturnCode), DispatchError> {
         let (mut tx_on_network, return_code) =
             retrieve_tx_on_network(self.proxy(), tx_hash.clone())
                 .await
-                .map_err(DispatchError::Gateway)?;
+                .map_err(|err| {
+                    DispatchError::gateway(
+                        format!("retrieve the result of transaction {tx_hash}"),
+                        err,
+                    )
+                })?;
         if return_code == ReturnCode::NetworkTimeout {
             return Err(DispatchError::ResultTimeout { tx_hash });
         }
@@ -251,7 +294,7 @@ pub(crate) fn print_tx_results(tx_response: &multiversx_sc_scenario::scenario_mo
 /// - Tx failed while success was expected (the default): [`DispatchError::TxFailed`].
 /// - Any other mismatch, e.g. `ExpectError` but the tx succeeded:
 ///   [`ResultHandlerError::ExpectationMismatch`](crate::ResultHandlerError::ExpectationMismatch).
-fn check_tx_expect(
+pub(crate) fn check_tx_expect(
     expect: Option<&TxExpect>,
     tx_response: &TxResponse,
 ) -> Result<(), DispatchError> {

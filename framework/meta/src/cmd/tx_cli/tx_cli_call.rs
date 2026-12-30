@@ -1,4 +1,4 @@
-use multiversx_sc_snippets::imports::{InteractorDispatchAsync, InteractorError, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{InteractorResult, InteractorRunAsync, ReturnsRawResult};
 
 use super::parse_payments::parse_all_payment_args;
 use super::tx_cli_common::{
@@ -7,7 +7,7 @@ use super::tx_cli_common::{
 };
 use crate::cli::cli_args_tx::CallArgs;
 
-pub async fn tx_call(args: &CallArgs) -> Result<(), InteractorError> {
+pub async fn tx_call(args: &CallArgs) -> InteractorResult<()> {
     let sender_wallet = load_wallet(&args.sender)?;
 
     // Create the interactor – fetches network config.
@@ -32,7 +32,7 @@ pub async fn tx_call(args: &CallArgs) -> Result<(), InteractorError> {
         .arguments_raw(arg_buffer)
         .opt_relayer(relayer_address_opt)
         .returns(ReturnsRawResult)
-        .dispatch()
+        .try_run()
         .await;
 
     result?;

@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
-use anyhow::anyhow;
 use multiversx_chain_core::std::Bech32Address;
 
 use super::{
-    GatewayRequest, GatewayRequestType, SEND_USER_FUNDS_ENDPOINT,
+    GatewayError, GatewayRequest, GatewayRequestType, SEND_USER_FUNDS_ENDPOINT,
     gateway_chain_simulator_blocks::GenerateBlocksResponse,
 };
 
@@ -24,7 +23,7 @@ impl ChainSimulatorSendFundsRequest {
 impl GatewayRequest for ChainSimulatorSendFundsRequest {
     type Payload = HashMap<&'static str, String>;
     type DecodedJson = GenerateBlocksResponse;
-    type Result = String;
+    type Result = ();
 
     fn request_type(&self) -> GatewayRequestType {
         GatewayRequestType::Post
@@ -38,10 +37,10 @@ impl GatewayRequest for ChainSimulatorSendFundsRequest {
         Some(&self.payload)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            "successful" => Ok(()),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }

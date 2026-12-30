@@ -12,15 +12,13 @@ use multiversx_sdk::{
 
 use super::ExplorerUrl;
 use std::{
-    collections::HashMap,
-    fs::File,
-    io::BufReader,
+    collections::{HashMap, hash_map::Entry},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use crate::{
-    Sender, TxDispatchSettings,
+    FileError, InteractorError, InteractorResult, Sender, TxDispatchSettings,
     account_tool::retrieve_account_as_scenario_set_state,
     config::{InteractorConfig, load_toml_config},
 };
@@ -96,7 +94,9 @@ where
     /// What happens to transactions after they are built and signed:
     /// where they are written, whether they are broadcast, and whether to wait for results.
     ///
-    /// Applies to all transactions, but not to queries, which always run.
+    /// Applies to single transactions, but not to queries, which always run.
+    /// Batches (`multi_sc_exec`, `HomogenousTxBuffer`) only accept the default:
+    /// with any other settings they fail with a setup error, before sending anything.
     /// Defaults to sending and waiting for the result, without writing any output.
     pub dispatch_settings: TxDispatchSettings,
 
@@ -143,9 +143,20 @@ where
         }
     }
 
-    /// Backwards-compatible constructor that initializes the interactor connection.
-    pub async fn new(gateway_uri: &str) -> Self {
+    /// Creates an interactor connected to `gateway_uri`.
+    pub async fn try_new(gateway_uri: &str) -> InteractorResult<Self> {
         Self::empty().with_connection(gateway_uri).await
+    }
+
+    /// Backwards-compatible constructor that initializes the interactor connection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the gateway cannot be reached. See [`Self::try_new`].
+    pub async fn new(gateway_uri: &str) -> Self {
+        Self::try_new(gateway_uri)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Initializes the interactor current directory.
@@ -167,12 +178,16 @@ where
     /// - `connection.network_config`
     /// - `gas_price`
     /// - `explorer_url`
-    async fn init_connection(&mut self, gateway_uri: &str) {
+    ///
+    /// Fails if the network config cannot be retrieved; the interactor stays uninitialized then.
+    async fn try_init_connection(&mut self, gateway_uri: &str) -> InteractorResult<()> {
         let proxy = GatewayProxy::from_uri(gateway_uri);
-        let network_config = proxy
-            .request(NetworkConfigRequest)
-            .await
-            .expect("could not get network config");
+        let network_config = proxy.request(NetworkConfigRequest).await.map_err(|err| {
+            InteractorError::gateway(
+                format!("retrieve the network config from {gateway_uri}"),
+                err,
+            )
+        })?;
         self.gas_price = network_config.min_gas_price;
         self.explorer_url = ExplorerUrl::from_chain_id(&network_config.chain_id);
         self.connection = Some(InteractorConnection {
@@ -180,6 +195,7 @@ where
             proxy,
             network_config,
         });
+        Ok(())
     }
 
     /// Ensures config-loading initialization runs only once.
@@ -198,54 +214,59 @@ where
     /// Applies connection settings from a typed config.
     ///
     /// This initializes the gateway connection and chain-simulator toggle.
-    async fn apply_config_connection<C>(&mut self, config: &C)
+    async fn try_apply_config_connection<C>(&mut self, config: &C) -> InteractorResult<()>
     where
         C: InteractorConfig,
     {
         let conn = config.connection();
         let gateway_uri = conn.gateway_uri().to_owned();
-        self.init_connection(&gateway_uri).await;
+        self.try_init_connection(&gateway_uri).await?;
         self.use_chain_simulator = conn.use_chain_simulator();
+        Ok(())
     }
 
     /// Initializes connection-dependent fields on an interactor.
-    pub async fn with_connection(mut self, gateway_uri: &str) -> Self {
-        self.init_connection(gateway_uri).await;
-        self
+    ///
+    /// Fails if the network config cannot be retrieved from the gateway.
+    pub async fn with_connection(mut self, gateway_uri: &str) -> InteractorResult<Self> {
+        self.try_init_connection(gateway_uri).await?;
+        Ok(self)
     }
 
     /// Loads an already-constructed config into this interactor.
     ///
-    /// This initializes connection details, registers wallets from
-    /// [`InteractorConfig::register_wallets`], and advances chain-simulator blocks
-    /// until activation epoch is reached.
+    /// This loads the wallets from [`InteractorConfig::register_wallets`], initializes
+    /// connection details, registers the wallets, and advances chain-simulator blocks
+    /// until activation epoch is reached. Wallets are loaded first, so a wallet that cannot
+    /// be loaded fails before anything is sent to the gateway.
     ///
     /// # Panics
     ///
-    /// Panics if the interactor is already initialized.
-    pub async fn load_config<C>(&mut self, config: &C)
+    /// Panics if the interactor is already initialized (a programming error, not a setup failure).
+    pub async fn load_config<C>(&mut self, config: &C) -> InteractorResult<()>
     where
         C: InteractorConfig,
     {
         self.assert_uninitialized_for_config_loading();
-        self.apply_config_connection(config).await;
-        for wallet in config.register_wallets() {
-            self.register_wallet(wallet).await;
+        let wallets = config.register_wallets()?;
+        self.try_apply_config_connection(config).await?;
+        for wallet in wallets {
+            self.try_register_wallet(wallet).await?;
         }
-        self.generate_blocks_until_all_activations().await;
+        self.try_generate_blocks_until_all_activations().await
     }
 
     /// Builder-style variant of [`Self::load_config`].
-    pub async fn with_config<C>(mut self, config: &C) -> Self
+    pub async fn with_config<C>(mut self, config: &C) -> InteractorResult<Self>
     where
         C: InteractorConfig,
     {
-        self.load_config(config).await;
-        self
+        self.load_config(config).await?;
+        Ok(self)
     }
 
     /// Loads `config.toml` from [`InteractorBase::current_dir`] and initializes the interactor.
-    pub async fn load_config_toml<C>(&mut self) -> C
+    pub async fn load_config_toml<C>(&mut self) -> InteractorResult<C>
     where
         C: InteractorConfig + serde::de::DeserializeOwned,
     {
@@ -255,15 +276,15 @@ where
     /// Loads a config file relative to [`InteractorBase::current_dir`] and initializes the interactor.
     ///
     /// Returns the parsed config value so callers can keep their typed config.
-    pub async fn load_config_from_file<C, P>(&mut self, config_file: P) -> C
+    pub async fn load_config_from_file<C, P>(&mut self, config_file: P) -> InteractorResult<C>
     where
         C: InteractorConfig + serde::de::DeserializeOwned,
         P: AsRef<Path>,
     {
         let config_path = self.current_dir.join(config_file.as_ref());
-        let config: C = load_toml_config(&config_path);
-        self.load_config(&config).await;
-        config
+        let config: C = load_toml_config(&config_path)?;
+        self.load_config(&config).await?;
+        Ok(config)
     }
 
     fn connection(&self) -> &InteractorConnection<GatewayProxy> {
@@ -300,10 +321,10 @@ where
     }
 
     /// Validates that `chain_id` matches the chain ID reported by the gateway.
-    pub fn validate_chain_id(&self, chain_id: &str) -> Result<(), crate::InteractorError> {
+    pub fn validate_chain_id(&self, chain_id: &str) -> InteractorResult<()> {
         let gateway_chain_id = &self.network_config().chain_id;
         if chain_id != gateway_chain_id {
-            return Err(crate::InteractorError::ChainIdMismatch {
+            return Err(InteractorError::ChainIdMismatch {
                 given: chain_id.to_owned(),
                 gateway: gateway_chain_id.clone(),
             });
@@ -330,24 +351,47 @@ where
 
     /// Registers a wallet as a transaction sender and funds it in simulator mode.
     ///
-    /// Returns the wallet address.
-    pub async fn register_wallet(&mut self, wallet: Wallet) -> Address {
+    /// Returns the wallet address. Fails if funding it on the chain simulator fails;
+    /// the wallet is not registered then.
+    ///
+    /// Registering an address again replaces its wallet, but keeps the last nonce sent from it.
+    pub async fn try_register_wallet(&mut self, wallet: Wallet) -> InteractorResult<Address> {
         let address = wallet.to_address();
+        let bech32 = address.to_bech32(self.get_hrp());
 
-        self.send_user_funds(&address.to_bech32(self.get_hrp()))
+        self.send_user_funds(&bech32).await?;
+        self.generate_blocks(10).await?;
+        let hrp = self.get_hrp();
+        match self.sender_map.entry(address.clone()) {
+            // keeps `last_sent_nonce`, so transactions already sent are not forgotten
+            Entry::Occupied(mut entry) => {
+                let sender = entry.get_mut();
+                sender.hrp = hrp;
+                sender.wallet = wallet;
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(Sender {
+                    address: address.clone(),
+                    hrp,
+                    wallet,
+                    last_sent_nonce: None,
+                });
+            }
+        }
+        Ok(address)
+    }
+
+    /// Registers a wallet as a transaction sender and funds it in simulator mode.
+    ///
+    /// Returns the wallet address.
+    ///
+    /// # Panics
+    ///
+    /// Panics if funding it fails. See [`Self::try_register_wallet`].
+    pub async fn register_wallet(&mut self, wallet: Wallet) -> Address {
+        self.try_register_wallet(wallet)
             .await
-            .unwrap();
-        self.generate_blocks(10).await.unwrap();
-        self.sender_map.insert(
-            address.clone(),
-            Sender {
-                address: address.clone(),
-                hrp: self.get_hrp(),
-                wallet,
-                last_sent_nonce: None,
-            },
-        );
-        address
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Registers a wallet as a transaction sender and funds it in simulator mode.
@@ -400,14 +444,31 @@ where
     }
 
     /// Fetches on-chain account state and appends it to the local set-state file.
-    pub async fn retrieve_account(&mut self, wallet_address: &Bech32Address) {
+    pub async fn try_retrieve_account(
+        &mut self,
+        wallet_address: &Bech32Address,
+    ) -> InteractorResult<()> {
         let (set_state_account, set_state_step) =
-            retrieve_account_as_scenario_set_state(self.proxy(), wallet_address).await;
+            retrieve_account_as_scenario_set_state(self.proxy(), wallet_address).await?;
         self.pre_runners.run_set_state_step(&set_state_step);
         self.post_runners.run_set_state_step(&set_state_step);
 
         let path = self.get_state_file_path();
-        set_state_account.add_to_state_file(path.as_path());
+        set_state_account
+            .add_to_state_file(path.as_path())
+            .map_err(|source| FileError::Write { path, source })?;
+        Ok(())
+    }
+
+    /// Fetches on-chain account state and appends it to the local set-state file.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the account cannot be retrieved. See [`Self::try_retrieve_account`].
+    pub async fn retrieve_account(&mut self, wallet_address: &Bech32Address) {
+        self.try_retrieve_account(wallet_address)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Returns the absolute path to the persisted set-state file.
@@ -427,50 +488,77 @@ where
 
     /// Reads and parses all saved set-state accounts from disk.
     ///
-    /// Returns an empty list if the file does not exist or cannot be parsed.
-    pub fn get_accounts_from_file(&self) -> Vec<SetStateAccount> {
-        let file_path = self.get_state_file_path();
+    /// Returns an empty list if the file does not exist.
+    pub fn get_accounts_from_file(&self) -> Result<Vec<SetStateAccount>, FileError> {
+        let path = self.get_state_file_path();
 
-        if !file_path.exists() {
-            return Vec::new();
+        if !path.exists() {
+            return Ok(Vec::new());
         }
 
-        let file = File::open(file_path).expect("Failed to open state file");
-        let reader = BufReader::new(file);
-
-        serde_json::from_reader(reader).unwrap_or_else(|_| {
-            eprintln!("Failed to parse state file; returning an empty list of accounts");
-            Vec::new()
+        let content = std::fs::read_to_string(&path).map_err(|source| FileError::Read {
+            path: path.clone(),
+            source,
+        })?;
+        serde_json::from_str(&content).map_err(|source| FileError::Parse {
+            path,
+            source: Box::new(source),
         })
     }
 
     /// Tells the interactor where the crate lies relative to the workspace.
     /// This ensures that the paths are set correctly, including in debug mode.
-    pub fn set_current_dir_from_workspace(&mut self, relative_path: &str) -> &mut Self {
-        let mut path = find_current_workspace().unwrap();
+    ///
+    /// Fails if the cargo workspace cannot be located.
+    pub fn try_set_current_dir_from_workspace(
+        &mut self,
+        relative_path: &str,
+    ) -> InteractorResult<&mut Self> {
+        let mut path = find_current_workspace().ok_or_else(|| {
+            InteractorError::Setup(anyhow::anyhow!(
+                "could not locate the cargo workspace of the current directory"
+            ))
+        })?;
         path.push(relative_path);
         self.current_dir = path;
-        self
+        Ok(self)
+    }
+
+    /// Tells the interactor where the crate lies relative to the workspace.
+    /// This ensures that the paths are set correctly, including in debug mode.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cargo workspace cannot be located.
+    /// See [`Self::try_set_current_dir_from_workspace`].
+    pub fn set_current_dir_from_workspace(&mut self, relative_path: &str) -> &mut Self {
+        self.try_set_current_dir_from_workspace(relative_path)
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// Loads `State` from `state.toml` in `current_dir` (or returns the default)
-    /// and wraps it in an [`AutoSave`] that persists changes on drop.
+    /// and wraps it in an [`AutoSave`](crate::AutoSave) that persists changes on drop.
     ///
-    /// Call [`AutoSave::disable`] or use [`AutoSave::no_save`] directly when you
+    /// Call [`AutoSave::disable`](crate::AutoSave::disable) or use
+    /// [`AutoSave::no_save`](crate::AutoSave::no_save) directly when you
     /// do not want side-effects (e.g. in tests).
-    pub fn load_state<State>(&self) -> crate::AutoSave<State>
+    pub fn load_state<State>(&self) -> Result<crate::AutoSave<State>, FileError>
     where
         State: serde::Serialize + serde::de::DeserializeOwned + Default,
     {
         let path = self.current_dir.join("state.toml");
         let value = if path.exists() {
-            let content = std::fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-            toml::from_str(&content)
-                .unwrap_or_else(|e| panic!("cannot parse {}: {e}", path.display()))
+            let content = std::fs::read_to_string(&path).map_err(|source| FileError::Read {
+                path: path.clone(),
+                source,
+            })?;
+            toml::from_str(&content).map_err(|source| FileError::Parse {
+                path: path.clone(),
+                source: Box::new(source),
+            })?
         } else {
             State::default()
         };
-        crate::AutoSave::new(value, path)
+        Ok(crate::AutoSave::new(value, path))
     }
 }

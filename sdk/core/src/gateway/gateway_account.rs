@@ -1,9 +1,8 @@
 use crate::data::account::{Account, AccountResponse};
-use anyhow::anyhow;
 use multiversx_chain_core::std::Bech32Address;
 
 use super::ACCOUNT_ENDPOINT;
-use super::{GatewayRequest, GatewayRequestType};
+use super::{GatewayError, GatewayRequest, GatewayRequestType};
 
 /// Retrieves an account info from the network (nonce, balance).
 pub struct GetAccountRequest<'a> {
@@ -29,9 +28,9 @@ impl GatewayRequest for GetAccountRequest<'_> {
         format!("{ACCOUNT_ENDPOINT}/{}", self.address.bech32)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.account),
         }
     }

@@ -22,73 +22,78 @@ fn chain_simulator_config() -> Config {
     }
 }
 
-async fn test_interactor() -> AdderInteractor {
+async fn test_interactor() -> InteractorResult<AdderInteractor> {
     let config = chain_simulator_config();
     let interactor = Interactor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
-    AdderInteractor {
+        .await?;
+    Ok(AdderInteractor {
         interactor,
         config,
         state: AutoSave::no_save_default(),
-    }
+    })
 }
 
 #[tokio::test]
 #[serial]
 #[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
-async fn deploy_add_upgrade_test() {
-    let mut adder_interact = test_interactor().await;
+async fn deploy_add_upgrade_test() -> InteractorResult<()> {
+    let mut adder_interact = test_interactor().await?;
 
     // The owner deploys and upgrades without being able to sign anything.
     assert!(!adder_interact.config.owner.wallet().can_sign());
     assert!(adder_interact.config.wallet.wallet().can_sign());
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
-    adder_interact.deploy().await;
+    adder_interact.deploy().await?;
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
-    adder_interact.add(1u32).await;
+    adder_interact.add(1u32).await?;
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
     // Sum will be 1
-    let sum = adder_interact.get_sum().await;
+    let sum = adder_interact.get_sum().await?;
     assert_eq!(sum, 1u32.into());
 
-    adder_interact
-        .upgrade(7u32, &adder_interact.config.owner.address(), None)
-        .await;
+    let owner_address = adder_interact.config.owner.address();
+    adder_interact.upgrade(7u32, &owner_address).await?;
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
     // Sum will be the updated value of 7
-    let sum = adder_interact.get_sum().await;
+    let sum = adder_interact.get_sum().await?;
     assert_eq!(sum, 7u32.into());
 
     // Upgrade fails
-    adder_interact
-        .upgrade(
-            10u32,
-            &adder_interact.config.wallet.address(),
-            Some("upgrade is allowed only for owner"),
-        )
-        .await;
+    let wallet_address = adder_interact.config.wallet.address();
+    let err = adder_interact
+        .upgrade(10u32, &wallet_address)
+        .await
+        .expect_err("upgrade by a non-owner should fail");
+    match err {
+        InteractorError::Dispatch(DispatchError::TxFailed(status)) => {
+            assert_eq!(status.message, "upgrade is allowed only for owner");
+        }
+        other => panic!("unexpected error: {other}"),
+    }
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
     // Sum will remain 7
-    let sum = adder_interact.get_sum().await;
+    let sum = adder_interact.get_sum().await?;
     assert_eq!(sum, 7u32.into());
 
-    adder_interact.add_relayed(3u32).await;
+    adder_interact.add_relayed(3u32).await?;
 
-    adder_interact.generate_blocks(2).await;
+    adder_interact.generate_blocks(2).await?;
 
     // Sum will be 7 + 3 = 10
-    let sum = adder_interact.get_sum().await;
+    let sum = adder_interact.get_sum().await?;
     assert_eq!(sum, 10u32.into());
+
+    Ok(())
 }

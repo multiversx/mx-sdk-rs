@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 
-use anyhow::anyhow;
-
 use crate::gateway::ADD_KEYS;
 use multiversx_chain_core::std::base64_encode;
 
 use super::{
-    GatewayRequest, GatewayRequestType, gateway_chain_simulator_blocks::GenerateBlocksResponse,
+    GatewayError, GatewayRequest, GatewayRequestType,
+    gateway_chain_simulator_blocks::GenerateBlocksResponse,
 };
 
 /// Allows to add new validator private keys in the multi key handler.
@@ -29,7 +28,7 @@ impl ChainSimulatorAddKeysRequest {
 impl GatewayRequest for ChainSimulatorAddKeysRequest {
     type Payload = HashMap<&'static str, Vec<String>>;
     type DecodedJson = GenerateBlocksResponse;
-    type Result = String;
+    type Result = ();
 
     fn request_type(&self) -> GatewayRequestType {
         GatewayRequestType::Post
@@ -43,10 +42,10 @@ impl GatewayRequest for ChainSimulatorAddKeysRequest {
         Some(&self.payload)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            "successful" => Ok(()),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }

@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, anyhow};
 use multiversx_sc_snippets::imports::{
-    BigUint, InteractorError, Payment, PaymentVec, RustBigUint, StaticApi, TokenId,
+    BigUint, InteractorError, InteractorResult, Payment, PaymentVec, RustBigUint, StaticApi,
+    TokenId,
 };
 
 use crate::cli::cli_args_tx::PaymentArgs;
@@ -9,9 +10,7 @@ use crate::cli::cli_args_tx::PaymentArgs;
 /// the `--token-transfers` pairs, then the `--payments` triples, then the
 /// `--value` EGLD amount (appended last as a native `EGLD-000000` payment).
 /// The interactor's `.payment()` normalises the vec into the correct transaction fields.
-pub fn parse_all_payment_args(
-    payment: &PaymentArgs,
-) -> Result<PaymentVec<StaticApi>, InteractorError> {
+pub fn parse_all_payment_args(payment: &PaymentArgs) -> InteractorResult<PaymentVec<StaticApi>> {
     all_payments(payment).map_err(InteractorError::Setup)
 }
 

@@ -122,7 +122,7 @@ fn multiple_logs_tx() -> ApiTransactionResult {
 }
 
 fn multiple_logs_response() -> TxResponse {
-    network_response::parse_tx_response(multiple_logs_tx(), ReturnCode::Success)
+    network_response::parse_tx_response(multiple_logs_tx(), ReturnCode::Success).unwrap()
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn test_tx_logs_without_additional_data() {
         event.additional_data = None;
     }
 
-    let tx_response = network_response::parse_tx_response(tx, ReturnCode::Success);
+    let tx_response = network_response::parse_tx_response(tx, ReturnCode::Success).unwrap();
     assert_eq!(tx_response.logs[0].data, vec![b"DirectCall".to_vec()]);
     assert!(tx_response.logs[2].data.is_empty());
 }
@@ -216,10 +216,61 @@ fn test_tx_logs_on_failure() {
         additional_data: None,
     });
 
-    let tx_response = network_response::parse_tx_response(tx, ReturnCode::UserError);
+    let tx_response = network_response::parse_tx_response(tx, ReturnCode::UserError).unwrap();
     assert_eq!(tx_response.tx_error.status, ReturnCode::UserError);
     assert_eq!(tx_response.tx_error.message, "some error");
     assert_eq!(tx_response.logs.len(), 4);
     assert_eq!(tx_response.logs[3].endpoint, "signalError");
     assert_eq!(tx_response.logs[3].topics[1], b"some error".to_vec());
+}
+
+/// Values the gateway sends that cannot be decoded are errors, not panics.
+#[test]
+fn test_tx_invalid_log_topic() {
+    let mut tx = multiple_logs_tx();
+    tx.logs.as_mut().unwrap().events[0].topics[0] = "not base64!".to_string();
+
+    let err = network_response::parse_tx_response(tx, ReturnCode::Success).unwrap_err();
+    assert_eq!(err.item, "log topic");
+    assert_eq!(err.value, "not base64!");
+}
+
+#[test]
+fn test_tx_invalid_hash() {
+    let mut tx = multiple_logs_tx();
+    tx.hash = Some("abcd".to_string());
+
+    let err = network_response::parse_tx_response(tx, ReturnCode::Success).unwrap_err();
+    assert_eq!(err.item, "tx hash");
+    assert_eq!(err.reason, "expected 32 bytes, got 2");
+}
+
+/// A `writeLog` result with an error code cannot be read as the transaction output.
+#[test]
+fn test_tx_write_log_not_ok() {
+    let mut tx = multiple_logs_tx();
+    let write_log = &mut tx.logs.as_mut().unwrap().events[1];
+    assert_eq!(write_log.identifier, "writeLog");
+    write_log.data = LogData::String(base64_encode("@04@abcd"));
+
+    let err = network_response::parse_tx_response(tx, ReturnCode::Success).unwrap_err();
+    assert_eq!(err.item, "SCR data");
+    assert_eq!(err.reason, "result code is not 'ok'");
+}
+
+/// An error message that is not valid UTF-8 is decoded leniently, so the error is still reported.
+#[test]
+fn test_tx_signal_error_not_utf8() {
+    let mut tx = multiple_logs_tx();
+    let address = tx.logs.as_ref().unwrap().events[0].address.clone();
+    tx.logs.as_mut().unwrap().events.push(Events {
+        address,
+        identifier: "signalError".to_string(),
+        topics: vec![String::new(), base64_encode([b'e', b'r', 0xff])],
+        data: LogData::default(),
+        additional_data: None,
+    });
+
+    let tx_response = network_response::parse_tx_response(tx, ReturnCode::UserError).unwrap();
+    assert_eq!(tx_response.tx_error.message, "er\u{FFFD}");
 }

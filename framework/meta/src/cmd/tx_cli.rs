@@ -13,7 +13,7 @@ mod tx_cli_upgrade;
 use crate::cli::cli_args_tx::{TxCliAction, TxCliArgs};
 use multiversx_sc_snippets::{
     InvalidTx,
-    imports::{DispatchError, InteractorError},
+    imports::{DispatchError, InteractorError, InteractorResult},
 };
 use tx_cli_call::tx_call;
 use tx_cli_deploy::tx_deploy;
@@ -59,7 +59,7 @@ fn hint(err: &InteractorError) -> Option<&'static str> {
     }
 }
 
-async fn tx_cli_dispatch(args: &TxCliArgs) -> Result<(), InteractorError> {
+async fn tx_cli_dispatch(args: &TxCliArgs) -> InteractorResult<()> {
     match &args.command {
         TxCliAction::Deploy(deploy_args) => tx_deploy(deploy_args).await,
         TxCliAction::Call(call_args) => tx_call(call_args).await,

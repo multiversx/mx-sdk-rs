@@ -1,6 +1,9 @@
-use crate::sdk::{
-    chain_core::std::base64_decode,
-    data::transaction::{ApiLogs, ApiSmartContractResult, ApiTransactionResult, Events},
+use crate::{
+    InvalidResponse,
+    sdk::{
+        chain_core::std::base64_decode,
+        data::transaction::{ApiLogs, ApiSmartContractResult, ApiTransactionResult, Events},
+    },
 };
 use multiversx_sc_scenario::{
     imports::{Address, ESDTSystemSCAddress, ReturnCode},
@@ -12,137 +15,153 @@ use multiversx_sc_scenario::{
 const SC_DEPLOY_PROCESSING_TYPE: &str = "SCDeployment";
 const LOG_IDENTIFIER_SIGNAL_ERROR: &str = "signalError";
 
+fn decode_base64(item: &'static str, value: &str) -> Result<Vec<u8>, InvalidResponse> {
+    base64_decode(value).map_err(|err| InvalidResponse::new(item, value, err))
+}
+
+fn decode_hex(item: &'static str, value: &str) -> Result<Vec<u8>, InvalidResponse> {
+    hex::decode(value).map_err(|err| InvalidResponse::new(item, value, err))
+}
+
 /// Creates a [`TxResponse`] from an [`ApiTransactionResult`].
-pub fn parse_tx_response(tx: ApiTransactionResult, return_code: ReturnCode) -> TxResponse {
-    let tx_error = process_signal_error(&tx, return_code);
+///
+/// Fails if a value in the response cannot be decoded (base64, hex, SCR data format).
+pub fn parse_tx_response(
+    tx: ApiTransactionResult,
+    return_code: ReturnCode,
+) -> Result<TxResponse, InvalidResponse> {
+    let tx_error = process_signal_error(&tx, return_code)?;
     if !tx_error.is_success() {
-        return TxResponse {
+        return Ok(TxResponse {
             tx_error,
-            logs: process_logs(&tx),
-            tx_hash: process_tx_hash(&tx),
+            logs: process_logs(&tx)?,
+            tx_hash: process_tx_hash(&tx)?,
             ..Default::default()
-        };
+        });
     }
 
     process_success(&tx)
 }
 
-fn process_signal_error(tx: &ApiTransactionResult, return_code: ReturnCode) -> TxResponseStatus {
+/// The error message is decoded leniently: a message that is not valid UTF-8 should not hide the error.
+fn process_signal_error(
+    tx: &ApiTransactionResult,
+    return_code: ReturnCode,
+) -> Result<TxResponseStatus, InvalidResponse> {
     if let Some(event) = find_log(tx, LOG_IDENTIFIER_SIGNAL_ERROR) {
         if event.topics.len() >= 2 {
-            let error_message = String::from_utf8(
-                base64_decode(&event.topics[1])
-                    .expect("Failed to base64-decode error message topic"),
-            )
-            .expect("Failed to decode base64-encoded error message from transaction event topic");
-            return TxResponseStatus::new(return_code, &error_message);
+            let message_bytes = decode_base64("signalError message", &event.topics[1])?;
+            let error_message = String::from_utf8_lossy(&message_bytes);
+            return Ok(TxResponseStatus::new(return_code, &error_message));
         }
     }
 
-    TxResponseStatus::default()
+    Ok(TxResponseStatus::default())
 }
 
-fn process_success(tx: &ApiTransactionResult) -> TxResponse {
-    TxResponse {
-        out: process_out(tx),
+fn process_success(tx: &ApiTransactionResult) -> Result<TxResponse, InvalidResponse> {
+    Ok(TxResponse {
+        out: process_out(tx)?,
         new_deployed_address: process_new_deployed_address(tx),
-        new_issued_token_identifier: process_new_issued_token_identifier(tx),
-        logs: process_logs(tx),
-        tx_hash: process_tx_hash(tx),
+        new_issued_token_identifier: process_new_issued_token_identifier(tx)?,
+        logs: process_logs(tx)?,
+        tx_hash: process_tx_hash(tx)?,
         gas_used: tx.gas_used,
         ..Default::default()
-    }
-}
-
-fn process_tx_hash(tx: &ApiTransactionResult) -> Option<H256> {
-    tx.hash.as_ref().map(|encoded_hash| {
-        let decoded = hex::decode(encoded_hash).expect("error decoding tx hash from hex");
-        assert_eq!(decoded.len(), 32);
-        H256::from_slice(&decoded)
     })
 }
 
-fn process_out(tx: &ApiTransactionResult) -> Vec<Vec<u8>> {
+fn process_tx_hash(tx: &ApiTransactionResult) -> Result<Option<H256>, InvalidResponse> {
+    let Some(encoded_hash) = &tx.hash else {
+        return Ok(None);
+    };
+    let decoded = decode_hex("tx hash", encoded_hash)?;
+    if decoded.len() != 32 {
+        return Err(InvalidResponse::new(
+            "tx hash",
+            encoded_hash,
+            format!("expected 32 bytes, got {}", decoded.len()),
+        ));
+    }
+    Ok(Some(H256::from_slice(&decoded)))
+}
+
+fn process_out(tx: &ApiTransactionResult) -> Result<Vec<Vec<u8>>, InvalidResponse> {
     let out_multi_transfer = tx.smart_contract_results.iter().find(is_multi_transfer);
     let out_scr = tx.smart_contract_results.iter().find(is_out_scr);
 
     if let Some(out_multi_transfer) = out_multi_transfer {
         log::trace!("Parsing result from multi transfer: {out_multi_transfer:?}");
-        if let Some(data) = decode_multi_transfer_data_or_panic(out_multi_transfer.logs.clone()) {
-            return data;
+        if let Some(data) = decode_multi_transfer_data(out_multi_transfer.logs.as_ref())? {
+            return Ok(data);
         }
     }
 
     if let Some(out_scr) = out_scr {
         log::trace!("Parsing result from scr: {out_scr:?}");
-        return decode_scr_data_or_panic(&out_scr.data);
+        return decode_scr_data(&out_scr.data);
     }
 
     log::trace!("Parsing result from logs");
-    process_out_from_log(tx).unwrap_or_default()
+    Ok(process_out_from_log(tx)?.unwrap_or_default())
 }
 
-fn process_logs(tx: &ApiTransactionResult) -> Vec<Log> {
-    if let Some(api_logs) = &tx.logs {
-        return api_logs
-            .events
-            .iter()
-            .map(|event| Log {
+fn process_logs(tx: &ApiTransactionResult) -> Result<Vec<Log>, InvalidResponse> {
+    let Some(api_logs) = &tx.logs else {
+        return Ok(Vec::new());
+    };
+    api_logs
+        .events
+        .iter()
+        .map(|event| {
+            Ok(Log {
                 address: event.address.address.clone(),
                 endpoint: event.identifier.clone().into(),
-                topics: extract_topics(event),
-                data: extract_data(event),
+                topics: extract_topics(event)?,
+                data: extract_data(event)?,
             })
-            .collect::<Vec<Log>>();
-    }
-
-    Vec::new()
+        })
+        .collect()
 }
 
 /// The complete data list is in `additionalData`; `data` is only used for older responses, which lack it.
-fn extract_data(event: &Events) -> Vec<Vec<u8>> {
+fn extract_data(event: &Events) -> Result<Vec<Vec<u8>>, InvalidResponse> {
     if let Some(additional_data) = &event.additional_data {
         return additional_data
             .iter()
-            .map(|data_field| decode_log_field(data_field))
+            .map(|data_field| decode_base64("log data", data_field))
             .collect();
     }
 
-    let mut out: Vec<Vec<u8>> = Vec::new();
     event
         .data
-        .for_each(|data_field| out.push(decode_log_field(data_field)));
-    out
-}
-
-fn extract_topics(event: &Events) -> Vec<Vec<u8>> {
-    event
-        .topics
         .iter()
-        .map(|topic| decode_log_field(topic))
+        .map(|data_field| decode_base64("log data", data_field))
         .collect()
 }
 
 /// The gateway sends log topics and data in base64; the logs in `TxResponse` hold the raw bytes,
 /// as in the Rust VM.
-fn decode_log_field(field: &str) -> Vec<u8> {
-    base64_decode(field)
-        .unwrap_or_else(|err| panic!("failed to base64-decode log field {field:?}: {err}"))
+fn extract_topics(event: &Events) -> Result<Vec<Vec<u8>>, InvalidResponse> {
+    event
+        .topics
+        .iter()
+        .map(|topic| decode_base64("log topic", topic))
+        .collect()
 }
 
-fn process_out_from_log(tx: &ApiTransactionResult) -> Option<Vec<Vec<u8>>> {
-    if let Some(logs) = &tx.logs {
-        logs.events.iter().rev().find_map(|event| {
-            if event.identifier == "writeLog" {
-                let out = extract_write_log_data(event);
-                return Some(out);
-            }
-
-            None
-        })
-    } else {
-        None
-    }
+fn process_out_from_log(
+    tx: &ApiTransactionResult,
+) -> Result<Option<Vec<Vec<u8>>>, InvalidResponse> {
+    let Some(logs) = &tx.logs else {
+        return Ok(None);
+    };
+    logs.events
+        .iter()
+        .rev()
+        .find(|event| event.identifier == "writeLog")
+        .map(extract_write_log_data)
+        .transpose()
 }
 
 fn process_new_deployed_address(tx: &ApiTransactionResult) -> Option<Address> {
@@ -153,14 +172,20 @@ fn process_new_deployed_address(tx: &ApiTransactionResult) -> Option<Address> {
     Some(compute_new_address(&tx.sender.address, tx.nonce))
 }
 
-fn process_new_issued_token_identifier(tx: &ApiTransactionResult) -> Option<String> {
+fn process_new_issued_token_identifier(
+    tx: &ApiTransactionResult,
+) -> Result<Option<String>, InvalidResponse> {
     let Some(data) = &tx.data else {
-        return None;
+        return Ok(None);
     };
-    let original_tx_data =
-        String::from_utf8(base64_decode(data).expect("Failed to base64-decode tx.data"))
-            .unwrap_or_default();
+    let original_tx_data = String::from_utf8(decode_base64("tx data", data)?).unwrap_or_default();
+    Ok(find_issued_token_identifier(tx, &original_tx_data))
+}
 
+fn find_issued_token_identifier(
+    tx: &ApiTransactionResult,
+    original_tx_data: &str,
+) -> Option<String> {
     for scr in tx.smart_contract_results.iter() {
         if scr.sender.address != ESDTSystemSCAddress.to_address() {
             continue;
@@ -173,7 +198,7 @@ fn process_new_issued_token_identifier(tx: &ApiTransactionResult) -> Option<Stri
         {
             prev_tx.data.as_ref()
         } else if tx.hash.as_deref() == Some(scr.prev_tx_hash.as_str()) {
-            &original_tx_data
+            original_tx_data
         } else {
             continue;
         };
@@ -222,11 +247,10 @@ fn find_log<'a>(tx: &'a ApiTransactionResult, log_identifier: &str) -> Option<&'
 
 /// Checks for invalid topics.
 pub fn process_topics_error(topics: Option<&Vec<String>>) -> Option<String> {
-    if topics.is_none() {
+    let Some(topics) = topics else {
         return Some("missing topics".to_string());
-    }
+    };
 
-    let topics = topics.unwrap();
     if topics.len() != 2 {
         Some(format!(
             "expected to have 2 topics, found {} instead",
@@ -237,48 +261,68 @@ pub fn process_topics_error(topics: Option<&Vec<String>>) -> Option<String> {
     }
 }
 
-/// Decodes the data of a smart contract result.
-pub fn decode_scr_data_or_panic(data: &str) -> Vec<Vec<u8>> {
+/// Decodes the data of a smart contract result: `@6f6b@<hex arg>@<hex arg>...`.
+///
+/// Fails if the data is malformed, or if the result code is not `ok` (`6f6b`).
+pub fn decode_scr_data(data: &str) -> Result<Vec<Vec<u8>>, InvalidResponse> {
     let mut split = data.split('@');
-    let _ = split.next().expect("SCR data should start with '@'");
-    let result_code = split.next().expect("missing result code");
-    assert_eq!(result_code, "6f6b", "result code is not 'ok'");
+    if split.next() != Some("") {
+        return Err(InvalidResponse::new(
+            "SCR data",
+            data,
+            "should start with '@'",
+        ));
+    }
+    let Some(result_code) = split.next() else {
+        return Err(InvalidResponse::new(
+            "SCR data",
+            data,
+            "missing result code",
+        ));
+    };
+    if result_code != "6f6b" {
+        return Err(InvalidResponse::new(
+            "SCR data",
+            data,
+            "result code is not 'ok'",
+        ));
+    }
 
     split
-        .map(|encoded_arg| hex::decode(encoded_arg).expect("error hex-decoding result"))
+        .map(|encoded_arg| decode_hex("SCR result", encoded_arg))
         .collect()
 }
 
-/// Decodes the data of a multi transfer result.
-pub fn decode_multi_transfer_data_or_panic(logs: Option<ApiLogs>) -> Option<Vec<Vec<u8>>> {
-    let logs = logs?;
+/// Decodes the data of a multi transfer result, from its `writeLog` event, if any.
+pub fn decode_multi_transfer_data(
+    logs: Option<&ApiLogs>,
+) -> Result<Option<Vec<Vec<u8>>>, InvalidResponse> {
+    let Some(logs) = logs else {
+        return Ok(None);
+    };
 
-    if let Some(event) = logs
-        .events
+    logs.events
         .iter()
         .find(|event| event.identifier == "writeLog")
-    {
-        let out = extract_write_log_data(event);
-        return Some(out);
+        .map(extract_write_log_data)
+        .transpose()
+}
+
+/// Only the data fields that start with `@` hold results; the others are skipped.
+fn extract_write_log_data(event: &Events) -> Result<Vec<Vec<u8>>, InvalidResponse> {
+    let mut out = Vec::new();
+    for data_member in event.data.iter() {
+        let decoded = decode_base64("writeLog data", data_member)?;
+        if decoded.first() != Some(&b'@') {
+            continue;
+        }
+        let decoded = String::from_utf8(decoded)
+            .map_err(|err| InvalidResponse::new("writeLog data", data_member, err))?;
+        out.extend(decode_scr_data(&decoded)?);
     }
 
-    None
+    Ok(out)
 }
-
-fn extract_write_log_data(event: &Events) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    event.data.for_each(|data_member| {
-        let decoded_data = String::from_utf8(base64_decode(data_member).unwrap()).unwrap();
-
-        if decoded_data.starts_with('@') {
-            let out_content = decode_scr_data_or_panic(decoded_data.as_str());
-            out.extend(out_content);
-        }
-    });
-
-    out
-}
-
 /// Checks if the given smart contract result is an out smart contract result.
 pub fn is_out_scr(scr: &&ApiSmartContractResult) -> bool {
     scr.nonce != 0 && scr.data.starts_with('@')

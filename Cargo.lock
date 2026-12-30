@@ -3420,7 +3420,6 @@ name = "multiversx-sc-snippets"
 version = "0.66.3"
 dependencies = [
  "anyhow",
- "colored 3.1.1",
  "env_logger",
  "futures",
  "hex",
@@ -3485,6 +3484,7 @@ dependencies = [
  "js-sys",
  "log",
  "multiversx-sdk",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

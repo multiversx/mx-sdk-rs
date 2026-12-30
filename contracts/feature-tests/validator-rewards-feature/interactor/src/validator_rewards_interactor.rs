@@ -17,8 +17,8 @@ impl InteractorConfig for Config {
         &self.connection
     }
 
-    fn register_wallets(&self) -> Vec<Wallet> {
-        vec![self.owner.wallet().clone()]
+    fn register_wallets(&self) -> Result<Vec<Wallet>, WalletError> {
+        Ok(vec![self.owner.load()?.clone()])
     }
 }
 
@@ -39,10 +39,10 @@ impl State {
 
 pub const CODE_PATH: MxscPath = MxscPath::new("../output/validator-rewards-feature.mxsc.json");
 
-pub async fn validator_rewards_cli() {
+pub async fn validator_rewards_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interact = ValidatorRewardsInteract::new().await;
+    let mut interact = ValidatorRewardsInteract::new().await?;
 
     let cli = validator_rewards_interactor_cli::InteractCli::parse();
     match &cli.command {
@@ -60,6 +60,8 @@ pub async fn validator_rewards_cli() {
         }
         None => {}
     }
+
+    Ok(())
 }
 
 pub struct ValidatorRewardsInteract {
@@ -69,15 +71,15 @@ pub struct ValidatorRewardsInteract {
 }
 
 impl ValidatorRewardsInteract {
-    pub async fn new() -> Self {
+    pub async fn new() -> InteractorResult<Self> {
         let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let config: Config = interactor.load_config_toml().await;
-        let state = interactor.load_state::<State>();
-        Self {
+        let config: Config = interactor.load_config_toml().await?;
+        let state = interactor.load_state::<State>()?;
+        Ok(Self {
             interactor,
             config,
             state,
-        }
+        })
     }
 
     pub fn contract_address(&self) -> Bech32Address {

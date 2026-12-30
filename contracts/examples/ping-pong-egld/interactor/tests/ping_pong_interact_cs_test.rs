@@ -16,7 +16,8 @@ async fn cs_interactor() -> PingPongEgldInteract {
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .use_chain_simulator(true)
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     PingPongEgldInteract {
         interactor,
         config,

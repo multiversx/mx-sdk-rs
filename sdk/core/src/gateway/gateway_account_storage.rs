@@ -1,9 +1,8 @@
 use crate::data::account_storage::AccountStorageResponse;
-use anyhow::anyhow;
 use multiversx_chain_core::std::Bech32Address;
 use std::collections::HashMap;
 
-use super::{ACCOUNT_ENDPOINT, GatewayRequest, GatewayRequestType, KEYS_ENDPOINT};
+use super::{ACCOUNT_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType, KEYS_ENDPOINT};
 
 /// Retrieves an account storage from the network.
 pub struct GetAccountStorageRequest<'a> {
@@ -29,9 +28,9 @@ impl GatewayRequest for GetAccountStorageRequest<'_> {
         format!("{ACCOUNT_ENDPOINT}/{}/{KEYS_ENDPOINT}", self.address.bech32)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.pairs),
         }
     }

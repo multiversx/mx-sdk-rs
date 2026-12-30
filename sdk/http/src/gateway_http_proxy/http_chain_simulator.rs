@@ -1,5 +1,5 @@
 use super::GatewayHttpProxy;
-use anyhow::Error;
+use multiversx_sdk::gateway::GatewayError;
 use multiversx_sdk::{
     chain_core::std::Bech32Address,
     gateway::{
@@ -8,24 +8,27 @@ use multiversx_sdk::{
 };
 
 impl GatewayHttpProxy {
-    pub async fn send_user_funds(&self, receiver: &Bech32Address) -> Result<String, Error> {
+    pub async fn send_user_funds(&self, receiver: &Bech32Address) -> Result<(), GatewayError> {
         self.request(ChainSimulatorSendFundsRequest::to_address(receiver))
             .await
     }
 
-    pub async fn generate_blocks(&self, num_blocks: u64) -> Result<String, Error> {
+    pub async fn generate_blocks(&self, num_blocks: u64) -> Result<(), GatewayError> {
         self.request(ChainSimulatorGenerateBlocksRequest::num_blocks(num_blocks))
             .await
     }
 
-    pub async fn generate_blocks_until_epoch(&self, epoch_number: u64) -> Result<String, Error> {
+    pub async fn generate_blocks_until_epoch(&self, epoch_number: u64) -> Result<(), GatewayError> {
         self.request(ChainSimulatorGenerateBlocksRequest::until_epoch(
             epoch_number,
         ))
         .await
     }
 
-    pub async fn generate_blocks_until_tx_processed(&self, tx_hash: &str) -> Result<String, Error> {
+    pub async fn generate_blocks_until_tx_processed(
+        &self,
+        tx_hash: &str,
+    ) -> Result<(), GatewayError> {
         self.request(ChainSimulatorGenerateBlocksRequest::until_tx_processed(
             tx_hash,
         ))

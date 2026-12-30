@@ -1,9 +1,8 @@
 use crate::data::hyperblock::{HyperBlock, HyperBlockResponse};
-use anyhow::anyhow;
 
 use super::{
-    GET_HYPER_BLOCK_BY_HASH_ENDPOINT, GET_HYPER_BLOCK_BY_NONCE_ENDPOINT, GatewayRequest,
-    GatewayRequestType,
+    GET_HYPER_BLOCK_BY_HASH_ENDPOINT, GET_HYPER_BLOCK_BY_NONCE_ENDPOINT, GatewayError,
+    GatewayRequest, GatewayRequestType,
 };
 
 /// Retrieves the data of a hyper block.
@@ -38,9 +37,9 @@ impl GatewayRequest for GetHyperBlockRequest {
         self.query.clone()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.hyperblock),
         }
     }

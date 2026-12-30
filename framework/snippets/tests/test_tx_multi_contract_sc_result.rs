@@ -82,7 +82,8 @@ fn test_with_multi_contract_same_shard_tx_that_has_no_sc_result() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     let expected: Vec<Vec<u8>> = vec![
         hex::decode("0a").unwrap(),
@@ -214,7 +215,8 @@ fn test_with_multi_contract_cross_shard_tx_that_has_no_callback() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     let expected: Vec<Vec<u8>> = vec![];
 
@@ -343,7 +345,8 @@ fn test_with_multi_contract_cross_shard_tx_that_has_non_returning_callback() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     let expected: Vec<Vec<u8>> = vec![];
 
@@ -472,7 +475,8 @@ fn test_with_multi_contract_cross_shard_tx_that_has_returning_callback() {
         .data
         .unwrap()
         .transaction;
-    let tx_response = network_response::parse_tx_response(tx_on_network, ReturnCode::Success);
+    let tx_response =
+        network_response::parse_tx_response(tx_on_network, ReturnCode::Success).unwrap();
 
     let expected: Vec<Vec<u8>> = vec![];
 

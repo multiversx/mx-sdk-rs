@@ -1,8 +1,6 @@
-use anyhow::anyhow;
-
 use super::{
-    GatewayRequest, GatewayRequestType, SET_STATE_OVERWRITE_ENDPOINT, SetStateAccount,
-    gateway_chain_simulator_set_state::SetStateResponse,
+    GatewayError, GatewayRequest, GatewayRequestType, SET_STATE_OVERWRITE_ENDPOINT,
+    SetStateAccount, gateway_chain_simulator_set_state::SetStateResponse,
 };
 
 /// Sets state for a list of accounts using the chain simulator API.
@@ -20,7 +18,7 @@ impl ChainSimulatorSetStateOverwriteRequest {
 impl GatewayRequest for ChainSimulatorSetStateOverwriteRequest {
     type Payload = Vec<SetStateAccount>;
     type DecodedJson = SetStateResponse;
-    type Result = String;
+    type Result = ();
 
     fn get_payload(&self) -> Option<&Self::Payload> {
         Some(&self.accounts)
@@ -34,10 +32,10 @@ impl GatewayRequest for ChainSimulatorSetStateOverwriteRequest {
         SET_STATE_OVERWRITE_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            "successful" => Ok(()),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }

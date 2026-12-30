@@ -1,6 +1,6 @@
 use basic_features_interact::{BasicFeaturesInteract, Config};
 use multiversx_sc_snippets::{
-    DispatchError, InteractorRunAsync, InteractorSimulateGasAsync,
+    DispatchError, InteractorError, InteractorRunAsync, InteractorSimulateGasAsync,
     imports::*,
     multiversx_sc_scenario::scenario_model::{CheckLog, CheckLogList, CheckLogs, CheckValue},
     test_wallets,
@@ -22,7 +22,8 @@ async fn cs_interactor() -> BasicFeaturesInteract {
     let interactor = HttpInteractor::empty()
         .with_current_dir(env!("CARGO_MANIFEST_DIR"))
         .with_config(&config)
-        .await;
+        .await
+        .unwrap();
     let wallet_address = config.wallet.address();
     BasicFeaturesInteract {
         interactor,
@@ -162,7 +163,10 @@ async fn simulator_log_expectation_test() {
         .await
         .expect_err("a wrong log data expectation should be rejected");
     assert!(
-        matches!(err, DispatchError::ResultHandler(_)),
+        matches!(
+            err,
+            InteractorError::Dispatch(DispatchError::ResultHandler(_))
+        ),
         "unexpected error: {err}"
     );
 }

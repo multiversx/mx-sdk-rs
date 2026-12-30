@@ -1,9 +1,8 @@
 use crate::data::esdt::{EsdtBalance, EsdtBalanceResponse};
-use anyhow::anyhow;
 use multiversx_chain_core::std::Bech32Address;
 use std::collections::HashMap;
 
-use super::{ACCOUNT_ENDPOINT, GatewayRequest, GatewayRequestType};
+use super::{ACCOUNT_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType};
 
 /// Retrieves an all esdt tokens of an account from the network.
 pub struct GetAccountEsdtTokensRequest<'a> {
@@ -29,9 +28,9 @@ impl GatewayRequest for GetAccountEsdtTokensRequest<'_> {
         format!("{ACCOUNT_ENDPOINT}/{}/esdt", self.address.bech32)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.esdts),
         }
     }
