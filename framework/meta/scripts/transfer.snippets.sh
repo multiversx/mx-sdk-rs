@@ -13,7 +13,7 @@ esac
 TX_TOOL=("${BASE[@]}" tx)
 # ──────────────────────────────────────────────────────────────────────────────
 
-ALICE="../../../sdk/core/src/test_wallets/alice.pem"
+ALICE="../../../sdk/wallet/src/test_wallets/alice.pem"
 
 case "${NETWORK}" in
     devnet)           PROXY=https://devnet-gateway.multiversx.com;  CHAIN=D      ;;

@@ -2,6 +2,8 @@
 
 mod log;
 mod tx_function_name;
+mod tx_signature;
 
 pub use log::{Log, TxLog};
 pub use tx_function_name::TxFunctionName;
+pub use tx_signature::*;

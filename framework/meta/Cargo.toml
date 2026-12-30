@@ -26,7 +26,7 @@ template-test-released = []
 chain-simulator-tests = []
 repro-build-test = []
 install-debugger-test = []
-ledger = ["multiversx-sdk/ledger"]
+ledger = ["multiversx-sdk-wallet/ledger"]
 
 [dependencies]
 clap = { version = "4.4", features = ["derive"] }
@@ -78,9 +78,9 @@ version = "=0.23.1"
 path = "../../chain/core"
 features = ["std"]
 
-[dependencies.multiversx-sdk]
+[dependencies.multiversx-sdk-wallet]
 version = "=0.16.1"
-path = "../../sdk/core"
+path = "../../sdk/wallet"
 
 [dev-dependencies]
 serial_test = "3.2"

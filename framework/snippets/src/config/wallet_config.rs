@@ -2,10 +2,7 @@ use multiversx_sc_scenario::imports::Bech32Address;
 use serde::Deserialize;
 use std::{path::PathBuf, sync::OnceLock};
 
-use crate::sdk::{
-    test_wallets,
-    wallet::{Keystore, Wallet},
-};
+use crate::wallet::{Keystore, Wallet, test_wallets};
 
 use super::ConfigPath;
 use crate::WalletError;
@@ -30,7 +27,7 @@ struct WalletConfigRaw {
 #[serde(from = "WalletConfigRaw")]
 pub struct WalletConfig {
     /// Name of a built-in test wallet (e.g. "alice", "bob", "mike").
-    /// See `multiversx_sdk::test_wallets::valid_names()` for the full list.
+    /// See `multiversx_sdk_wallet::test_wallets::valid_names()` for the full list.
     pub test_wallet: Option<String>,
 
     /// Path to a PEM wallet file.
@@ -211,7 +208,7 @@ impl WalletConfig {
 
     #[cfg(feature = "ledger")]
     fn load_ledger_wallet(&self) -> Result<Wallet, WalletError> {
-        use crate::sdk::wallet::ledger::LedgerApp;
+        use crate::wallet::ledger::LedgerApp;
 
         let ledger_error = |err| WalletError::Ledger(Box::new(err));
         let mut app = LedgerApp::new().map_err(ledger_error)?;

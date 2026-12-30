@@ -17,6 +17,11 @@ anyhow = "1.0"
 version = "=0.66.3"
 path = "../../framework/meta"
 
-[dependencies.multiversx-sdk]
+[dependencies.multiversx-sdk-wallet]
 version = "=0.16.1"
-path = "../../sdk/core"
+path = "../../sdk/wallet"
+
+[dependencies.multiversx-chain-core]
+version = "=0.23.1"
+path = "../../chain/core"
+features = ["std"]

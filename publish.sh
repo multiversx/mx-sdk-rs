@@ -81,6 +81,10 @@ cd sdk/core || exit 1
 cargo publish || exit 1
 cd ../..
 
+cd sdk/wallet || exit 1
+cargo publish || exit 1
+cd ../..
+
 cd sdk/http || exit 1
 cargo publish || exit 1
 cd ../..

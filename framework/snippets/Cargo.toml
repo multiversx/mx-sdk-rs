@@ -18,7 +18,7 @@ default = ["http"]
 http = ["multiversx-sdk-http", "tokio"]
 dapp = ["multiversx-sdk-dapp"]
 chain-simulator-tests = []
-ledger = ["multiversx-sdk/ledger"]
+ledger = ["multiversx-sdk-wallet/ledger"]
 
 [dependencies]
 hex = "0.4"
@@ -44,6 +44,10 @@ path = "../../sdk/scenario-format"
 [dependencies.multiversx-sdk]
 version = "=0.16.1"
 path = "../../sdk/core"
+
+[dependencies.multiversx-sdk-wallet]
+version = "=0.16.1"
+path = "../../sdk/wallet"
 
 [dependencies.multiversx-sdk-http]
 version = "=0.16.1"

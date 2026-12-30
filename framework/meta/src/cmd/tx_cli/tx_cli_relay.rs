@@ -1,8 +1,7 @@
 use anyhow::{Result, anyhow};
 use multiversx_sc_snippets::{
-    InteractorResult,
-    imports::InteractorError,
-    sdk::{data::transaction::Transaction, wallet::Wallet},
+    InteractorResult, imports::InteractorError, sdk::data::transaction::Transaction,
+    sign_transaction, wallet::Wallet,
 };
 
 use super::tx_cli_common::{dispatch_loaded_tx, load_relayer_wallet, load_transaction_from_file};
@@ -46,7 +45,7 @@ fn relay_loaded_tx(args: &RelayArgs, relayer_wallet: &Wallet) -> Result<Transact
 
     check_chain_id(&tx, args.gateway.chain.as_deref())?;
 
-    let relayer_sig = relayer_wallet.sign_tx(&tx)?;
+    let relayer_sig = sign_transaction(relayer_wallet, &tx)?;
     tx.relayer_signature = Some(relayer_sig);
 
     Ok(tx)

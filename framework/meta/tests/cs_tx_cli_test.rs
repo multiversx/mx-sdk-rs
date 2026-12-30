@@ -6,7 +6,7 @@ use multiversx_sc_snippets::{
     imports::{Bech32Address, ESDTSystemSCAddress},
     test_wallets,
 };
-use multiversx_sdk::wallet::Wallet;
+use multiversx_sdk_wallet::Wallet;
 use serial_test::serial;
 
 const CHAIN_SIMULATOR_URL: &str = "http://localhost:8085";

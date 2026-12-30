@@ -1,5 +1,5 @@
 use multiversx_chain_core::std::Bech32Hrp;
-use multiversx_sdk::wallet::{Wallet, WalletPem, WalletSource};
+use multiversx_sdk_wallet::{Wallet, WalletPem, WalletSource};
 
 const ALICE_PEM_PATH: &str = "tests/alice.pem";
 const ALICE_BECH32: &str = "erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th";

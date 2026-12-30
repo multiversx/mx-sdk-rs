@@ -7,8 +7,8 @@ use super::PrivateKey;
 /// compile-time dependency on `libhidapi`.
 ///
 /// Attempting to *sign* with `Signer::Ledger` when the `ledger` feature is
-/// not active will return an informative runtime error from [`Wallet::sign_tx`]
-/// and [`Wallet::sign_bytes`].
+/// not active will return an informative runtime error from [`Wallet::sign_tx_bytes`](crate::Wallet::sign_tx_bytes)
+/// and [`Wallet::sign_bytes`](crate::Wallet::sign_bytes).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Signer {
     /// Signs locally using an in-memory ed25519 private key.

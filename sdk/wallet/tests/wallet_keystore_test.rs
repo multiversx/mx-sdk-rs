@@ -1,7 +1,6 @@
 use multiversx_chain_core::std::Bech32Hrp;
-use multiversx_sdk::{
-    wallet::{Keystore, KeystoreError, KeystoreRandomness, WalletSource},
-    wallet::{PrivateKey, PublicKey},
+use multiversx_sdk_wallet::{
+    Keystore, KeystoreError, KeystoreRandomness, PrivateKey, PublicKey, WalletSource,
 };
 
 // Well-known Alice private key used across the test suite.

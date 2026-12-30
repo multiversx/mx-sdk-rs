@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::{FileError, WalletError, sdk::wallet::Wallet};
+use crate::{FileError, WalletError, wallet::Wallet};
 
 use super::ConnectionConfig;
 

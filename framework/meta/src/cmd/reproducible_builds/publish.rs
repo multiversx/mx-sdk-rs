@@ -4,7 +4,7 @@ use std::time::Duration;
 use hex::ToHex;
 use multiversx_chain_core::std::crypto;
 use multiversx_sc_snippets::imports::Bech32Address;
-use multiversx_sc_snippets::sdk::wallet::{Wallet, WalletSignature};
+use multiversx_sc_snippets::wallet::{Wallet, WalletSignature};
 
 use crate::cli::ReproducibleBuildPublishArgs;
 use crate::cli::cli_args_sender::load_wallet;

@@ -2,7 +2,7 @@ use ledger_apdu::APDUCommand;
 use multiversx_chain_core::std::crypto;
 
 use super::{LedgerError, LedgerTransport};
-use crate::wallet::Wallet;
+use crate::Wallet;
 
 const INS_GET_APP_CONFIG: u8 = 0x02;
 const INS_GET_ADDRESS: u8 = 0x03;
@@ -86,7 +86,7 @@ impl LedgerTransport for WalletTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wallet::{PrivateKey, WalletSignature};
+    use crate::{PrivateKey, WalletSignature};
     use multiversx_chain_core::std::crypto;
 
     fn test_wallet() -> Wallet {

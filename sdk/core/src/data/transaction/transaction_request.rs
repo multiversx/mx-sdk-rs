@@ -1,5 +1,5 @@
-use crate::wallet::WalletSignature;
 use multiversx_chain_core::std::Bech32Address;
+use multiversx_chain_core::types::tx_model::TxSignature;
 use serde::{Deserialize, Serialize};
 
 use super::transaction_options::TransactionOptions;
@@ -20,7 +20,7 @@ pub struct Transaction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub signature: Option<WalletSignature>,
+    pub signature: Option<TxSignature>,
     #[serde(rename = "chainID")]
     pub chain_id: String,
     pub version: TransactionVersion,
@@ -29,10 +29,22 @@ pub struct Transaction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relayer: Option<Bech32Address>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub relayer_signature: Option<WalletSignature>,
+    pub relayer_signature: Option<TxSignature>,
 }
 
 impl Transaction {
+    /// The bytes a wallet signs: the transaction serialized to JSON, without
+    /// `signature` and `relayerSignature`.
+    ///
+    /// When [`should_sign_with_hash`](Self::should_sign_with_hash) is `true`,
+    /// the signature is over the keccak256 of these bytes instead.
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        let mut tx = self.clone();
+        tx.signature = None;
+        tx.relayer_signature = None;
+        serde_json::to_vec(&tx).expect("a transaction always serializes to JSON")
+    }
+
     pub fn should_sign_with_hash(&self) -> bool {
         if !self.version.supports_options() {
             return false;

@@ -10,12 +10,9 @@ use multiversx_sc::types::Address;
 use multiversx_sc_snippets::{
     hex,
     imports::Bech32Address,
-    sdk::{
-        chain_core::std::Bech32Hrp,
-        wallet::{Keystore, KeystoreRandomness, Wallet},
-    },
+    sdk::chain_core::std::Bech32Hrp,
+    wallet::{Keystore, KeystoreError, KeystoreRandomness, Mnemonic, Wallet, WalletPem},
 };
-use multiversx_sdk::wallet::{KeystoreError, Mnemonic, WalletPem};
 
 use crate::cli::cli_args_sender::get_keystore_password;
 use crate::cli::{

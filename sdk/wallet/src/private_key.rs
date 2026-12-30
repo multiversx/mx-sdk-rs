@@ -7,7 +7,7 @@ use serde::{
     ser::{Serialize, Serializer},
 };
 
-use super::wallet_signature::WalletSignature;
+use crate::WalletSignature;
 
 pub const PRIVATE_KEY_LENGTH: usize = 64;
 pub const SEED_LENGTH: usize = 32;

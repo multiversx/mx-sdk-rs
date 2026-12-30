@@ -1,9 +1,8 @@
 use std::vec;
 
 use delegation_sc_interact::DelegateCallsInteract;
-use multiversx_sc_snippets::{
-    imports::{BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint},
-    sdk::validator::Validator,
+use multiversx_sc_snippets::imports::{
+    BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint, Validator,
 };
 
 #[tokio::test]

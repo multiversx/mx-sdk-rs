@@ -1,7 +1,7 @@
 use std::fmt;
 
 use anyhow::Result;
-use multiversx_chain_core::std::crypto::ed25519;
+use multiversx_chain_core::{std::crypto::ed25519, types::tx_model::TxSignature};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An Ed25519 signature, serialized as a lowercase hex string.
@@ -16,14 +16,14 @@ impl WalletSignature {
     /// An all-zero signature.
     ///
     /// Not a valid ed25519 signature for any key; it is what a
-    /// [`Signer::None`](crate::wallet::Signer::None) wallet produces, for
-    /// networks that accept any signature.
+    /// [`Signer::None`](crate::Signer::None) wallet produces, for networks that
+    /// accept any signature.
     pub fn zero() -> Self {
         Self::from_bytes([0u8; 64])
     }
 
     /// Returns `true` if all 64 bytes are zero, i.e. this is the placeholder
-    /// signature produced by a [`Signer::None`](crate::wallet::Signer::None) wallet.
+    /// signature produced by a [`Signer::None`](crate::Signer::None) wallet.
     pub fn is_zero(&self) -> bool {
         self.to_bytes() == [0u8; 64]
     }
@@ -58,6 +58,19 @@ impl From<[u8; 64]> for WalletSignature {
 impl From<ed25519::Ed25519Signature> for WalletSignature {
     fn from(sig: ed25519::Ed25519Signature) -> Self {
         Self(sig)
+    }
+}
+
+/// The signature as plain bytes, to be put in a transaction.
+impl From<WalletSignature> for TxSignature {
+    fn from(signature: WalletSignature) -> Self {
+        TxSignature::new(signature.to_bytes())
+    }
+}
+
+impl From<TxSignature> for WalletSignature {
+    fn from(signature: TxSignature) -> Self {
+        Self::from_bytes(signature.to_bytes())
     }
 }
 

@@ -9,9 +9,9 @@ use multiversx_sc_snippets::{
     sdk::{
         data::transaction::Transaction,
         gateway::{GatewayAsyncService, GatewayError, GatewayRequest},
-        wallet::Wallet,
     },
     test_wallets,
+    wallet::Wallet,
 };
 
 const TX_HASH: &str = "4c554d060e1b489d403759e445c4a4d80b0daa5a8eceafc7b9093eb8a7dd4b7a";

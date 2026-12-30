@@ -8,7 +8,8 @@ use multiversx_sc_snippets::{
         BytesValue, Interactor, InteractorError, InteractorResult, InterpretableFrom,
         InterpreterContext, ManagedArgBuffer, ManagedBuffer, StaticApi, TxExpect,
     },
-    sdk::{data::transaction::Transaction, wallet::Wallet},
+    sdk::data::transaction::Transaction,
+    wallet::Wallet,
 };
 
 use serde_json::Value;

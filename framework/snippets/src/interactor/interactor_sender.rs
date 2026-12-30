@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::sdk::{data::transaction::Transaction, wallet::Wallet};
+use crate::{sdk::data::transaction::Transaction, sign_transaction, wallet::Wallet};
 use multiversx_sc_scenario::{imports::Bech32Address, multiversx_sc::types::Address};
 use multiversx_sdk::chain_core::std::Bech32Hrp;
 use multiversx_sdk::data::account::Account;
@@ -233,14 +233,12 @@ where
             .get(transaction.sender.as_address())
             .ok_or_else(|| SigningError::NotRegistered(Box::new(transaction.sender.clone())))?;
 
-        let signature =
-            sender
-                .wallet
-                .sign_tx(transaction)
-                .map_err(|source| SigningError::Failed {
-                    address: Box::new(transaction.sender.clone()),
-                    source,
-                })?;
+        let signature = sign_transaction(&sender.wallet, transaction).map_err(|source| {
+            SigningError::Failed {
+                address: Box::new(transaction.sender.clone()),
+                source,
+            }
+        })?;
         transaction.signature = Some(signature);
         Ok(())
     }
@@ -253,13 +251,12 @@ where
         let Some(relayer) = self.sender_map.get(relayer_address.as_address()) else {
             return Ok(());
         };
-        let sig = relayer
-            .wallet
-            .sign_tx(transaction)
-            .map_err(|source| SigningError::Failed {
+        let sig = sign_transaction(&relayer.wallet, transaction).map_err(|source| {
+            SigningError::Failed {
                 address: Box::new(relayer_address.clone()),
                 source,
-            })?;
+            }
+        })?;
         transaction.relayer_signature = Some(sig);
         Ok(())
     }

@@ -8,6 +8,7 @@ pub mod config;
 mod interactor;
 mod multi;
 pub mod network_response;
+mod sign_transaction;
 
 pub use config::*;
 
@@ -19,12 +20,15 @@ pub use multi::*;
 pub use multiversx_sc_scenario::{self, multiversx_sc};
 pub use multiversx_sdk as sdk_core;
 pub use multiversx_sdk as sdk;
+pub use multiversx_sdk_wallet as wallet;
+pub use multiversx_sdk_wallet::Validator;
+pub use sign_transaction::sign_transaction;
 
 /// Imports normally needed in interactors, grouped together.
 pub mod imports;
 
 /// Backwards compatibility.
-pub use crate::sdk_core::test_wallets;
+pub use multiversx_sdk_wallet::test_wallets;
 
 #[cfg(feature = "http")]
 pub type HttpInteractor = crate::InteractorBase<multiversx_sdk_http::GatewayHttpProxy>;

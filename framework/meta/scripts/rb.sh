@@ -26,7 +26,7 @@ case "${NETWORK}" in
 esac
 
 VERIFIER_URL=https://devnet-play-api.multiversx.com
-PEM="${ROOT}/sdk/core/src/test_wallets/mike.pem"
+PEM="${ROOT}/sdk/wallet/src/test_wallets/mike.pem"
 
 RB_CONTRACT_DIR="${ROOT}/contracts/test-reproducible-build/scripts"
 BASIC_CONTRACT_NAME=basic-rb

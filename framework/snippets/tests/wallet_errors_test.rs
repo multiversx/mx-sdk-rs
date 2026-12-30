@@ -4,10 +4,8 @@ use std::path::PathBuf;
 
 use multiversx_sc_snippets::{
     ConnectionConfig, HttpInteractor, InteractorConfig, InteractorError, WalletConfig, WalletError,
-    sdk::{
-        chain_core::std::Bech32Hrp,
-        wallet::{Keystore, KeystoreRandomness, PrivateKey, Wallet},
-    },
+    sdk::chain_core::std::Bech32Hrp,
+    wallet::{Keystore, KeystoreRandomness, PrivateKey, Wallet},
 };
 
 const ALICE_PRIVATE_KEY_HEX: &str =
@@ -116,7 +114,7 @@ fn failed_load_is_not_cached() {
     let config = WalletConfig::from_pem(&path);
     assert!(config.load().is_err());
 
-    let alice_pem = include_str!("../../../sdk/core/src/test_wallets/alice.pem");
+    let alice_pem = include_str!("../../../sdk/wallet/src/test_wallets/alice.pem");
     std::fs::write(&path, alice_pem).unwrap();
     assert_eq!(
         config.address().to_bech32_str(),

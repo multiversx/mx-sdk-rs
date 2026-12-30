@@ -1,6 +1,6 @@
 use multiversx_sc_meta::cli::{WalletAction, WalletArgs, WalletConvertArgs};
 use multiversx_sc_meta::cmd::wallet_cmd::wallet;
-use multiversx_sdk::wallet::Wallet;
+use multiversx_sdk_wallet::Wallet;
 use std::{
     fs,
     io::Write,

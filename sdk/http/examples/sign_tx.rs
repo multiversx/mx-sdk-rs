@@ -1,9 +1,6 @@
-use multiversx_sdk::{
-    data::transaction::Transaction,
-    wallet::{PrivateKey, Wallet},
-};
-
+use multiversx_sdk::data::transaction::Transaction;
 use multiversx_sdk_http::{DEVNET_GATEWAY, GatewayHttpProxy};
+use multiversx_sdk_wallet::{PrivateKey, Wallet};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -34,7 +31,10 @@ async fn main() -> anyhow::Result<()> {
         relayer_signature: None,
     };
 
-    let signature = wallet.sign_tx(&unsign_tx)?;
+    let signature = wallet.sign_tx_bytes(
+        &unsign_tx.signing_bytes(),
+        unsign_tx.should_sign_with_hash(),
+    )?;
     unsign_tx.signature = Some(signature);
     let tx_hash = blockchain.send_transaction(&unsign_tx).await?;
 

@@ -3,7 +3,7 @@
 
 use adder_interactor::{AdderInteractor, Config, GeneralConfig};
 use multiversx_sc_snippets::imports::*;
-use multiversx_sc_snippets::sdk::wallet::ledger::{LedgerApp, WalletTransport};
+use multiversx_sc_snippets::wallet::ledger::{LedgerApp, WalletTransport};
 use serial_test::serial;
 
 /// Builds a chain-simulator config that uses carol's test wallet as the mock

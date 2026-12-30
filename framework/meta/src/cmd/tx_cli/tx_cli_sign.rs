@@ -1,9 +1,8 @@
 use anyhow::{Result, anyhow};
 use multiversx_chain_core::std::Bech32Address;
 use multiversx_sc_snippets::{
-    InteractorResult,
-    imports::InteractorError,
-    sdk::{data::transaction::Transaction, wallet::Wallet},
+    InteractorResult, imports::InteractorError, sdk::data::transaction::Transaction,
+    sign_transaction, wallet::Wallet,
 };
 
 use super::tx_cli_common::{
@@ -46,7 +45,7 @@ fn sign_loaded_tx(
         tx.relayer = Some(relayer_addr);
     }
 
-    let sig = wallet.sign_tx(&tx)?;
+    let sig = sign_transaction(wallet, &tx)?;
     tx.signature = Some(sig);
 
     // Optionally sign as relayer.
@@ -64,7 +63,7 @@ fn sign_loaded_tx(
             // No relayer field in the tx yet — derive it from the wallet.
             tx.relayer = Some(relayer_addr);
         }
-        let relayer_sig = relayer_w.sign_tx(&tx)?;
+        let relayer_sig = sign_transaction(relayer_w, &tx)?;
         tx.relayer_signature = Some(relayer_sig);
     }
 
