@@ -1,6 +1,6 @@
 //! Invalid validator PEMs are errors, not panics.
 
-use multiversx_sc_snippets::Validator;
+use multiversx_sdk_wallet::Validator;
 
 #[test]
 fn invalid_validator_pem() {

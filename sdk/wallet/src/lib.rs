@@ -1,5 +1,5 @@
 //! MultiversX wallets: keys, PEM files, keystores, mnemonics, Ledger devices,
-//! and transaction signing.
+//! transaction signing, and validator (BLS) keys from validator PEM files.
 //!
 //! Kept apart from `multiversx-sdk`, which only handles communication with the
 //! blockchain.
@@ -16,6 +16,7 @@ mod mnemonic;
 mod private_key;
 mod public_key;
 mod signer;
+mod validator;
 mod wallet;
 mod wallet_pem;
 mod wallet_signature;
@@ -34,6 +35,7 @@ pub use mnemonic::Mnemonic;
 pub use private_key::{PRIVATE_KEY_LENGTH, PrivateKey, SEED_LENGTH};
 pub use public_key::{PUBLIC_KEY_LENGTH, PublicKey};
 pub use signer::Signer;
+pub use validator::Validator;
 pub use wallet::Wallet;
 pub use wallet_pem::WalletPem;
 pub use wallet_signature::WalletSignature;

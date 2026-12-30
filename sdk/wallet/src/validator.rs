@@ -1,7 +1,7 @@
 use core::str;
 
-use crate::sdk::chain_core::types::BLSKey;
 use anyhow::{Context, Result, anyhow};
+use multiversx_chain_core::types::BLSKey;
 
 /// A validator (node) key, loaded from a validator PEM file:
 /// the BLS public key (from the PEM label) and the secret key (the PEM content, hex).
