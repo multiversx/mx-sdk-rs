@@ -3172,8 +3172,9 @@ dependencies = [
 
 [[package]]
 name = "multiversx-bls"
-version = "0.2.1"
-source = "git+https://github.com/multiversx/mx-bls-rs?rev=bea3de9c99d27cd43f9d7e9e630bbce5d6ba3189#bea3de9c99d27cd43f9d7e9e630bbce5d6ba3189"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e76cc63ad6531700bab2aff45f8ab7c8e375db0c30d31c64958195aae8f69698"
 
 [[package]]
 name = "multiversx-chain-core"
