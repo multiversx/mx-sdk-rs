@@ -11,5 +11,11 @@ use crate::cli::cli_args_tx_system::{SystemCliAction, SystemCliArgs};
 pub async fn tx_system(args: &SystemCliArgs) -> InteractorResult<()> {
     match &args.command {
         SystemCliAction::Esdt(esdt_args) => system_sc_interact::tx_system_esdt(esdt_args).await,
+        SystemCliAction::DelegationManager(manager_args) => {
+            delegation_sc_interact::tx_system_delegation_manager(manager_args).await
+        }
+        SystemCliAction::Delegation(delegation_args) => {
+            delegation_sc_interact::tx_system_delegation(delegation_args).await
+        }
     }
 }

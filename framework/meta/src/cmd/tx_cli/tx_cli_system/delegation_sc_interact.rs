@@ -1,128 +1,138 @@
-mod delegation_sc_interact_cli;
 mod delegation_sc_interact_state;
 
 use std::vec;
 
-use clap::Parser;
 pub use delegation_sc_interact_state::State;
 
-use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
+use multiversx_sc_snippets::{hex, imports::*, sdk::gateway::SetStateAccount};
 
-pub async fn delegation_sc_interact_cli() -> InteractorResult<()> {
-    env_logger::init();
+use crate::cli::{
+    cli_args_tx_system::SystemCommandArgs,
+    cli_args_tx_system_delegation::{
+        DelegationCliAction, DelegationCliArgs, DelegationManagerCliAction,
+        DelegationManagerCliArgs,
+    },
+};
+use crate::cmd::tx_cli::tx_cli_common::{
+    create_interactor, load_relayer_for_interactor, load_wallet, parse_bech32_address,
+};
 
-    let mut interact = DelegateCallsInteract::from_config().await?;
+/// `sc-meta tx system delegation-manager`: sends from the CLI wallet, through the given gateway.
+pub async fn tx_system_delegation_manager(args: &DelegationManagerCliArgs) -> InteractorResult<()> {
+    let mut interact = DelegateCallsInteract::from_cli(args.command.args(), None).await?;
 
-    let cli = delegation_sc_interact_cli::InteractCli::parse();
-    match cli.command {
-        Some(delegation_sc_interact_cli::InteractCliCommand::Create(args)) => {
-            interact.set_state(&interact.owner.to_address()).await?;
+    match &args.command {
+        DelegationManagerCliAction::Create(args) => {
             interact
                 .create_new_delegation_contract(
                     args.total_delegation_cap,
                     args.service_fee,
-                    1250000000000000000000u128,
+                    args.amount,
                 )
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::GetAllContractAddresses) => {
-            interact.get_all_contract_addresses().await?;
-            Ok(())
+        DelegationManagerCliAction::GetAllContractAddresses(_) => {
+            let addresses = interact.get_all_contract_addresses().await?;
+            let addresses = addresses
+                .iter()
+                .map(Bech32Address::to_bech32_string)
+                .collect::<Vec<_>>();
+            print_json(&addresses)
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::SetMetadata(args)) => {
+    }
+}
+
+/// `sc-meta tx system delegation <contract>`: sends from the CLI wallet, through the given gateway.
+///
+/// The delegator commands (delegate, claim, ...) are also sent from the CLI wallet.
+pub async fn tx_system_delegation(args: &DelegationCliArgs) -> InteractorResult<()> {
+    let contract = parse_bech32_address(&args.contract)?;
+    let mut interact = DelegateCallsInteract::from_cli(args.command.args(), Some(contract)).await?;
+    let sender = interact.owner.clone();
+
+    match &args.command {
+        DelegationCliAction::GetAllNodeStates(_) => {
+            let node_states = interact.get_all_node_states().await?;
+            print_json(&serde_json::json!({
+                "staked": bls_keys_hex(&node_states.staked),
+                "notStaked": bls_keys_hex(&node_states.not_staked),
+                "unStaked": bls_keys_hex(&node_states.un_staked),
+            }))
+        }
+        DelegationCliAction::SetMetadata(args) => {
             interact
                 .set_metadata(&args.name, &args.website, &args.identifier)
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::ChangeServiceFee(args)) => {
-            interact.change_service_fee(args.fee).await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::SetAutomaticActivation(args)) => {
+        DelegationCliAction::ChangeServiceFee(args) => interact.change_service_fee(args.fee).await,
+        DelegationCliAction::SetAutomaticActivation(args) => {
             interact
                 .set_automatic_activation(args.automatic_activation)
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::ModifyTotalDelegationCap(args)) => {
+        DelegationCliAction::ModifyTotalDelegationCap(args) => {
             interact
                 .modify_total_delegation_cap(args.total_delegation_cap)
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::AddNode(args)) => {
+        DelegationCliAction::AddNode(args) => {
             let bls_key = parse_bls_key(&args.public_key)?;
             let bls_sig = BLSSignature::parse_hex(&args.verified_message)
                 .ok_or_else(|| InteractorError::setup("invalid BLS signature, expected hex"))?;
             interact.add_nodes(vec![(bls_key, bls_sig)]).await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::GetAllNodeStates) => {
-            interact.get_all_node_states().await?;
-            Ok(())
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::StakeNode(args)) => {
+        DelegationCliAction::StakeNode(args) => {
             interact
                 .stake_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::UnstakeNode(args)) => {
+        DelegationCliAction::UnstakeNode(args) => {
             interact
                 .unstake_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::RestakeNode(args)) => {
+        DelegationCliAction::RestakeNode(args) => {
             interact
                 .restake_unstaked_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::UnbondNode(args)) => {
+        DelegationCliAction::UnbondNode(args) => {
             interact
                 .unbond_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::RemoveNode(args)) => {
+        DelegationCliAction::RemoveNode(args) => {
             interact
                 .remove_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::UnjailNode(args)) => {
+        DelegationCliAction::UnjailNode(args) => {
             interact
                 .unjail_nodes(vec![parse_bls_key(&args.public_key)?])
                 .await
         }
-        Some(delegation_sc_interact_cli::InteractCliCommand::Delegate(args)) => {
-            interact
-                .delegate(&parse_address(args.from)?, args.egld)
-                .await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::ClaimRewards(args)) => {
-            interact.claim_rewards(&parse_address(args.from)?).await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::RedelegateRewards(args)) => {
-            interact
-                .redelegate_rewards(&parse_address(args.from)?)
-                .await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::UndelegateFunds(args)) => {
-            interact
-                .undelegate(&parse_address(args.from)?, args.egld)
-                .await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::Withdraw(args)) => {
-            interact.withdraw(&parse_address(args.from)?).await
-        }
-        Some(delegation_sc_interact_cli::InteractCliCommand::SetCheckCapOnRedelegateRewards(
-            args,
-        )) => {
+        DelegationCliAction::Delegate(args) => interact.delegate(&sender, args.egld).await,
+        DelegationCliAction::ClaimRewards(_) => interact.claim_rewards(&sender).await,
+        DelegationCliAction::RedelegateRewards(_) => interact.redelegate_rewards(&sender).await,
+        DelegationCliAction::UndelegateFunds(args) => interact.undelegate(&sender, args.egld).await,
+        DelegationCliAction::Withdraw(_) => interact.withdraw(&sender).await,
+        DelegationCliAction::SetCheckCapOnRedelegateRewards(args) => {
             interact
                 .set_check_cap_on_redelegate_rewards(args.check_cap_redelegate_rewards)
                 .await
         }
-        None => Ok(()),
     }
 }
 
-/// Parses a bech32 address given on the command line.
-fn parse_address(address: String) -> InteractorResult<Bech32Address> {
-    Bech32Address::try_from_bech32_string(address.clone())
-        .map_err(|err| InteractorError::setup(format!("invalid address {address}: {err}")))
+/// Prints a query result as JSON, on stdout.
+fn print_json<T: serde::Serialize>(value: &T) -> InteractorResult<()> {
+    let json = Interactor::to_json_pretty(value).map_err(InteractorError::Setup)?;
+    println!("{json}");
+    Ok(())
+}
+
+fn bls_keys_hex(keys: &[BLSKey]) -> Vec<String> {
+    keys.iter().map(|key| hex::encode(key.as_bytes())).collect()
 }
 
 /// Parses a hex-encoded BLS key given on the command line.
@@ -137,45 +147,83 @@ const UNJAIL_PRICE_PER_NODE: u128 = 2_500_000_000_000_000_000;
 
 pub struct DelegateCallsInteract {
     pub interactor: Interactor,
+    /// The sender of the owner transactions, and in the CLI also of the delegator ones.
     pub owner: Bech32Address,
-    pub delegator1: Bech32Address,
-    pub delegator2: Bech32Address,
-    pub state: AutoSave<State>,
+    /// Overrides the default gas limit of each operation.
+    pub gas_limit: Option<u64>,
+    /// Pays the gas, if set (relayed v3).
+    pub relayer: Option<Bech32Address>,
+    /// The delegation contract, set on creation or given.
+    pub state: State,
 }
 
 impl DelegateCallsInteract {
-    /// Connects as configured in the crate's `config.toml`, and loads its `state.toml`.
-    pub async fn from_config() -> InteractorResult<Self> {
-        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
-        let _: ConnectionConfig = interactor.load_config_toml().await?;
-        Self::with_interactor(interactor).await
-    }
-
-    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`], for tests.
+    ///
+    /// The owner is the test wallet alice. Also registers bob and dan, to delegate from.
     pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
-        let interactor = Interactor::empty()
+        let mut interactor = Interactor::empty()
             .with_current_dir(env!("CARGO_MANIFEST_DIR"))
             .with_config(config)
             .await?;
-        Self::with_interactor(interactor).await
-    }
-
-    /// Registers the test wallets on a connected interactor, and loads the state.
-    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
         let owner = interactor
             .try_register_wallet(test_wallets::alice())
             .await?;
-        let delegator1 = interactor.try_register_wallet(test_wallets::bob()).await?;
-        let delegator2 = interactor.try_register_wallet(test_wallets::dan()).await?;
-        let state = interactor.load_state::<State>()?;
+        interactor.try_register_wallet(test_wallets::bob()).await?;
+        interactor.try_register_wallet(test_wallets::dan()).await?;
 
         Ok(Self {
             interactor,
             owner: owner.into(),
-            delegator1: delegator1.into(),
-            delegator2: delegator2.into(),
-            state,
+            gas_limit: None,
+            relayer: None,
+            state: State::default(),
         })
+    }
+
+    /// Connects as given on the command line.
+    ///
+    /// A query needs no wallet: then there is no sender (the zero address, not registered),
+    /// so a transaction would fail.
+    pub(crate) async fn from_cli(
+        args: SystemCommandArgs<'_>,
+        delegation_address: Option<Bech32Address>,
+    ) -> InteractorResult<Self> {
+        let state = State { delegation_address };
+        match args {
+            SystemCommandArgs::Tx(common) => {
+                let sender_wallet = load_wallet(&common.sender)?;
+                let mut interactor = create_interactor(&common.gateway, &common.tx).await?;
+                let owner = interactor
+                    .try_register_wallet(sender_wallet)
+                    .await?
+                    .to_bech32(interactor.get_hrp());
+                let relayer = load_relayer_for_interactor(&mut interactor, &common.relayer).await?;
+                Ok(Self {
+                    interactor,
+                    owner,
+                    gas_limit: Some(common.tx.gas_limit),
+                    relayer,
+                    state,
+                })
+            }
+            SystemCommandArgs::Query(gateway) => {
+                let interactor = Interactor::empty()
+                    .with_connection(&gateway.proxy)
+                    .await?
+                    .use_chain_simulator_auto();
+                if let Some(chain_id) = &gateway.chain {
+                    interactor.validate_chain_id(chain_id)?;
+                }
+                Ok(Self {
+                    interactor,
+                    owner: Bech32Address::zero_default_hrp(),
+                    gas_limit: None,
+                    relayer: None,
+                    state,
+                })
+            }
+        }
     }
 
     pub async fn set_state(&mut self, address: &Address) -> InteractorResult<()> {
@@ -206,7 +254,8 @@ impl DelegateCallsInteract {
             .to(DelegationManagerSCAddress)
             .typed(DelegationManagerSCProxy)
             .create_new_delegation_contract(total_delegation_cap, service_fee, amount)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .returns(ReturnsLogs)
             .try_run()
             .await?;
@@ -227,7 +276,7 @@ impl DelegateCallsInteract {
         self.state
             .set_delegation_address(Bech32Address::from(deploy_address));
 
-        println!(
+        eprintln!(
             "New delegation contract deployed at: {}",
             self.state.current_delegation_address()?.to_bech32_expr()
         );
@@ -245,11 +294,6 @@ impl DelegateCallsInteract {
             .try_run()
             .await?;
 
-        println!("All delegation contract addresses:");
-        for address in addresses.iter() {
-            println!("{}", Bech32Address::from(address).to_bech32_expr());
-        }
-
         Ok(addresses.iter().map(Bech32Address::from).collect())
     }
 
@@ -265,11 +309,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .set_metadata(name, website, identifier)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Metadata set successfully");
+        eprintln!("Metadata set successfully");
 
         Ok(())
     }
@@ -281,11 +326,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .change_service_fee(service_fee)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Change service fee successfully");
+        eprintln!("Change service fee successfully");
 
         Ok(())
     }
@@ -300,11 +346,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .set_automatic_activation(automatic_activation)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Automatic activation set.");
+        eprintln!("Automatic activation set.");
 
         Ok(())
     }
@@ -319,11 +366,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .modify_total_delegation_cap(total_delegation_cap)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Automatic activation set.");
+        eprintln!("Total delegation cap modified.");
 
         Ok(())
     }
@@ -345,11 +393,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .add_nodes(arg)
-            .gas(60_000_000u64)
+            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Nodes added successfully");
+        eprintln!("Nodes added successfully");
 
         Ok(())
     }
@@ -365,7 +414,6 @@ impl DelegateCallsInteract {
             .try_run()
             .await?;
 
-        println!("Node states: {node_states:?}");
         Ok(node_states)
     }
 
@@ -374,13 +422,17 @@ impl DelegateCallsInteract {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(1000000u64 + bls_keys.len() as u64 * 6000000u64)
+            .gas(
+                self.gas_limit
+                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+            )
+            .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .stake_nodes(MultiValueVec::from(bls_keys))
             .try_run()
             .await?;
 
-        println!("Nodes staked successfully");
+        eprintln!("Nodes staked successfully");
 
         Ok(())
     }
@@ -396,11 +448,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .delegate(BigUint::from(egld_value)) // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Delegate successfully");
+        eprintln!("Delegate successfully");
 
         Ok(())
     }
@@ -416,7 +469,7 @@ impl DelegateCallsInteract {
             .try_run()
             .await?;
 
-        println!("Total active stake: {}", total_stake);
+        eprintln!("Total active stake: {}", total_stake);
         Ok(total_stake)
     }
 
@@ -431,7 +484,7 @@ impl DelegateCallsInteract {
             .try_run()
             .await?;
 
-        println!("User active stake: {}", active_stake);
+        eprintln!("User active stake: {}", active_stake);
         Ok(active_stake)
     }
 
@@ -440,13 +493,17 @@ impl DelegateCallsInteract {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(1000000u64 + bls_keys.len() as u64 * 6000000u64)
+            .gas(
+                self.gas_limit
+                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+            )
+            .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .unstake_nodes(MultiValueVec::from(bls_keys))
             .try_run()
             .await?;
 
-        println!("Nodes unstaked successfully");
+        eprintln!("Nodes unstaked successfully");
 
         Ok(())
     }
@@ -458,11 +515,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .restake_unstaked_nodes(MultiValueVec::from(bls_keys))
-            .gas(30_000_000u64)
+            .gas(self.gas_limit.unwrap_or(30_000_000u64))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Nodes restaked successfully");
+        eprintln!("Nodes restaked successfully");
 
         Ok(())
     }
@@ -472,13 +530,17 @@ impl DelegateCallsInteract {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(1000000u64 + bls_keys.len() as u64 * 6000000u64)
+            .gas(
+                self.gas_limit
+                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+            )
+            .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .unbond_nodes(MultiValueVec::from(bls_keys))
             .try_run()
             .await?;
 
-        println!("Nodes unbond successfully");
+        eprintln!("Nodes unbond successfully");
 
         Ok(())
     }
@@ -488,13 +550,17 @@ impl DelegateCallsInteract {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(1000000u64 + bls_keys.len() as u64 * 6000000u64)
+            .gas(
+                self.gas_limit
+                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+            )
+            .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .remove_nodes(MultiValueVec::from(bls_keys))
             .try_run()
             .await?;
 
-        println!("Nodes removed successfully");
+        eprintln!("Nodes removed successfully");
 
         Ok(())
     }
@@ -504,7 +570,11 @@ impl DelegateCallsInteract {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(1000000u64 + bls_keys.len() as u64 * 6000000u64)
+            .gas(
+                self.gas_limit
+                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+            )
+            .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .unjail_nodes(
                 MultiValueVec::from(bls_keys),
@@ -513,7 +583,7 @@ impl DelegateCallsInteract {
             .try_run()
             .await?;
 
-        println!("Nodes unjailed successfully");
+        eprintln!("Nodes unjailed successfully");
 
         Ok(())
     }
@@ -525,11 +595,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .claim_rewards() // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Claim rewards successfully");
+        eprintln!("Claim rewards successfully");
 
         Ok(())
     }
@@ -541,11 +612,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .redelegate_rewards() // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Redelegate rewards successfully");
+        eprintln!("Redelegate rewards successfully");
 
         Ok(())
     }
@@ -561,11 +633,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .undelegate(egld_value) // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Undelegate successfully");
+        eprintln!("Undelegate successfully");
 
         Ok(())
     }
@@ -577,10 +650,11 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .withdraw() // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
-        println!("Withdraw successfully");
+        eprintln!("Withdraw successfully");
 
         Ok(())
     }
@@ -595,11 +669,12 @@ impl DelegateCallsInteract {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .set_check_cap_on_redelegate_rewards(state) // Example delegation amount
-            .gas(12000000)
+            .gas(self.gas_limit.unwrap_or(12000000))
+            .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
 
-        println!("Set check cap on redelegate rewards to: {}", state);
+        eprintln!("Set check cap on redelegate rewards to: {}", state);
 
         Ok(())
     }

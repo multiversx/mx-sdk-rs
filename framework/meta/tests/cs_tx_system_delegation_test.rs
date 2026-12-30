@@ -1,8 +1,11 @@
 use std::vec;
 
 use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::delegation_sc_interact::DelegateCallsInteract;
-use multiversx_sc_snippets::imports::{
-    BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint, Validator,
+use multiversx_sc_snippets::{
+    imports::{
+        BLSSignature, ConnectionConfig, InteractorError, InteractorResult, RustBigUint, Validator,
+    },
+    test_wallets,
 };
 
 #[tokio::test]
@@ -23,13 +26,13 @@ async fn cs_delegation_run_tests() -> InteractorResult<()> {
         .add_key(validator_2.private_key.clone())
         .await?;
 
+    // bob and dan delegate
+    let delegator1 = test_wallets::bob().to_bech32();
+    let delegator2 = test_wallets::dan().to_bech32();
+
     interactor.set_state(&interactor.owner.to_address()).await?;
-    interactor
-        .set_state(&interactor.delegator1.to_address())
-        .await?;
-    interactor
-        .set_state(&interactor.delegator2.to_address())
-        .await?;
+    interactor.set_state(&delegator1.to_address()).await?;
+    interactor.set_state(&delegator2.to_address()).await?;
     interactor
         .create_new_delegation_contract(0, 3745u64, 1250000000000000000000u128)
         .await?;
@@ -71,7 +74,6 @@ async fn cs_delegation_run_tests() -> InteractorResult<()> {
         .remove_nodes(vec![validator_2.public_key])
         .await?;
 
-    let delegator1 = interactor.delegator1.clone();
     interactor
         .delegate(&delegator1, 1_250_000_000_000_000_000_000u128)
         .await?;
@@ -87,7 +89,6 @@ async fn cs_delegation_run_tests() -> InteractorResult<()> {
         RustBigUint::from(1_250_000_000_000_000_000_000u128)
     );
 
-    let delegator2 = interactor.delegator2.clone();
     interactor
         .delegate(&delegator2, 2_250_000_000_000_000_000_000u128)
         .await?;

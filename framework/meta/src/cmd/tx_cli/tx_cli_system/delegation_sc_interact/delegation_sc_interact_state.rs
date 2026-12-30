@@ -1,8 +1,7 @@
 use multiversx_sc_snippets::imports::*;
-use serde::{Deserialize, Serialize};
 
-/// Interactor state, saved in `state.toml` (see `Interactor::load_state`)
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// The delegation contract the interactor works with.
+#[derive(Debug, Default)]
 pub struct State {
     pub delegation_address: Option<Bech32Address>,
 }

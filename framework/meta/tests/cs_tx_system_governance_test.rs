@@ -1,7 +1,10 @@
 use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::delegation_sc_interact::DelegateCallsInteract;
 use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::governance_sc_interact::GovernanceCallsInteract;
-use multiversx_sc_snippets::imports::{
-    BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
+use multiversx_sc_snippets::{
+    imports::{
+        BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
+    },
+    test_wallets,
 };
 
 #[tokio::test]
@@ -62,10 +65,10 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
         .set_state(&delegation_interactor.owner.to_address())
         .await?;
     delegation_interactor
-        .set_state(&delegation_interactor.delegator1.to_address())
+        .set_state(&test_wallets::bob().to_address())
         .await?;
     delegation_interactor
-        .set_state(&delegation_interactor.delegator2.to_address())
+        .set_state(&test_wallets::dan().to_address())
         .await?;
 
     governance_interactor
@@ -122,7 +125,7 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     delegation_interactor
         .delegate(
-            &delegation_interactor.delegator1.clone(),
+            &test_wallets::bob().to_bech32(),
             50_000_000_000_000_000_000_000u128,
         )
         .await?;

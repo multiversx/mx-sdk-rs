@@ -39,7 +39,7 @@ pub enum TxCliAction {
     )]
     Relay(RelayArgs),
 
-    #[command(about = "Interacts with the system smart contracts (ESDT, ...).")]
+    #[command(about = "Interacts with the system smart contracts (ESDT, delegation, ...).")]
     System(SystemCliArgs),
 }
 

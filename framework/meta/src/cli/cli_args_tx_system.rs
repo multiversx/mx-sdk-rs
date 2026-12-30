@@ -1,6 +1,7 @@
 use clap::{Args, Subcommand};
 
 use super::cli_args_tx::{GatewayArgs, RelayerArgs, SenderArgs, TxArgs};
+use super::cli_args_tx_system_delegation::{DelegationCliArgs, DelegationManagerCliArgs};
 use super::cli_args_tx_system_esdt::EsdtCliArgs;
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
@@ -14,6 +15,15 @@ pub struct SystemCliArgs {
 pub enum SystemCliAction {
     #[command(about = "Issues and manages ESDT tokens (ESDT system smart contract).")]
     Esdt(EsdtCliArgs),
+
+    #[command(
+        name = "delegation-manager",
+        about = "Creates staking providers (delegation manager system smart contract)."
+    )]
+    DelegationManager(DelegationManagerCliArgs),
+
+    #[command(about = "Interacts with a delegation contract (staking provider).")]
+    Delegation(DelegationCliArgs),
 }
 
 /// Arguments shared by all system SC transactions: connection, sender, relayer, transaction settings.
@@ -30,4 +40,10 @@ pub struct SystemTxCommonArgs {
 
     #[command(flatten)]
     pub tx: TxArgs,
+}
+
+/// What a system SC command needs to connect: a transaction needs a wallet, a query only the gateway.
+pub enum SystemCommandArgs<'a> {
+    Tx(&'a SystemTxCommonArgs),
+    Query(&'a GatewayArgs),
 }
