@@ -24,7 +24,8 @@ pub async fn governance_sc_interact_cli() -> InteractorResult<()> {
                 .await
         }
         Some(governance_sc_interact_cli::InteractCliCommand::ViewConfig) => {
-            interactor.view_config().await
+            interactor.view_config().await?;
+            Ok(())
         }
         Some(governance_sc_interact_cli::InteractCliCommand::ViewProposal(args)) => {
             interactor.view_proposal(args.nonce).await
@@ -54,7 +55,6 @@ pub async fn governance_sc_interact_cli() -> InteractorResult<()> {
             interactor
                 .stake(
                     parse_address(args.from)?,
-                    args.maximum_staked_nodes,
                     vec![(bls_key, bls_signature)],
                     args.amount,
                 )
@@ -124,7 +124,7 @@ impl GovernanceCallsInteract {
         Ok(())
     }
 
-    pub async fn view_config(&mut self) -> InteractorResult<()> {
+    pub async fn view_config(&mut self) -> InteractorResult<GovernanceConfigResult> {
         let result = self
             .interactor
             .query()
@@ -136,20 +136,28 @@ impl GovernanceCallsInteract {
             .await?;
 
         println!("view config: {:#?}", result);
-
-        Ok(())
+        Ok(result)
     }
 
     pub async fn proposal(
         &mut self,
         sender: &Address,
         commit_hash: &str,
-        start_vote_epoch: usize,
-        end_vote_epoch: usize,
+        start_vote_epoch: u64,
+        end_vote_epoch: u64,
     ) -> InteractorResult<()> {
         println!(
             "proposing hash: {commit_hash}, start epoch: {start_vote_epoch}, end epoch: {end_vote_epoch}"
         );
+
+        let proposal_fee = self.view_config().await?.proposal_fee;
+        let proposal_fee: u128 = proposal_fee.parse().map_err(|err| {
+            InteractorError::InvalidResponse(InvalidResponse::new(
+                "proposal fee",
+                &proposal_fee,
+                err,
+            ))
+        })?;
 
         let logs = self
             .interactor
@@ -157,7 +165,7 @@ impl GovernanceCallsInteract {
             .from(sender)
             .to(GovernanceSystemSCAddress)
             .typed(GovernanceSCProxy)
-            .proposal(commit_hash, start_vote_epoch, end_vote_epoch)
+            .proposal(commit_hash, start_vote_epoch, end_vote_epoch, proposal_fee)
             .gas(60_000_000u64)
             .returns(ReturnsLogs)
             .try_run()
@@ -205,11 +213,11 @@ impl GovernanceCallsInteract {
             Bech32Address::from(result.issuer_address).to_bech32_expr(),
             result.start_vote_epoch,
             result.end_vote_epoch,
-            result.quorum_stake,
-            result.yes,
-            result.no,
-            result.veto,
-            result.abstain,
+            result.quorum_stake.to_display(),
+            result.yes.to_display(),
+            result.no.to_display(),
+            result.veto.to_display(),
+            result.abstain.to_display(),
             result.closed,
             result.passed
         );
@@ -220,7 +228,7 @@ impl GovernanceCallsInteract {
     pub async fn vote(
         &mut self,
         sender: &Bech32Address,
-        nonce: usize,
+        nonce: u64,
         vote_type: &str,
     ) -> InteractorResult<()> {
         self.interactor
@@ -263,7 +271,6 @@ impl GovernanceCallsInteract {
     pub async fn stake(
         &mut self,
         sender: Bech32Address,
-        maximum_staked_nodes: usize,
         bls_keys_signatures: Vec<(BLSKey, BLSSignature)>,
         amount: u128,
     ) -> InteractorResult<()> {
@@ -281,11 +288,7 @@ impl GovernanceCallsInteract {
             .from(sender)
             .to(ValidatorSystemSCAddress)
             .typed(ValidatorSCProxy)
-            .stake(
-                maximum_staked_nodes,
-                managed_bls_keys_signatures,
-                total_amount,
-            )
+            .stake(managed_bls_keys_signatures, total_amount)
             .gas(60_000_000u64)
             .try_run()
             .await?;
