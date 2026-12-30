@@ -4,11 +4,16 @@ mod http_chain_simulator;
 mod http_network;
 mod http_tx;
 
-use multiversx_sdk::gateway::{GatewayAsyncService, GatewayRequest, GatewayRequestType};
+use multiversx_sdk::gateway::{
+    GatewayAsyncService, GatewayError, GatewayRequest, GatewayRequestType,
+};
 use reqwest::Method;
 use std::time::Duration;
 
-/// Allows communication with the MultiversX gateway API.
+/// Allows communication with the MultiversX gateway, or with the MultiversX API.
+///
+/// It talks to a single service, given by its URL: a gateway (e.g. `MAINNET_GATEWAY`), for the gateway
+/// requests, or an API (e.g. `MAINNET_API`), for the `Api*` requests. Use one proxy per service.
 #[derive(Clone, Debug)]
 pub struct GatewayHttpProxy {
     pub(crate) proxy_uri: String,
@@ -31,9 +36,9 @@ impl GatewayHttpProxy {
         }
     }
 
-    /// Performs a request to the gateway.
+    /// Performs a request to the service the proxy was created for (gateway or API).
     /// Can be either GET or POST, depending on the argument.
-    pub async fn http_request<G>(&self, request: G) -> anyhow::Result<G::Result>
+    pub async fn http_request<G>(&self, request: G) -> Result<G::Result, GatewayError>
     where
         G: GatewayRequest,
     {
@@ -43,16 +48,31 @@ impl GatewayHttpProxy {
 
         let mut request_builder = self.client.request(reqwest_method(method), url);
         if let Some(payload) = request.get_payload() {
-            log::trace!("{method} payload: {}", serde_json::to_string(payload)?);
+            if log::log_enabled!(log::Level::Trace) {
+                let payload_json = serde_json::to_string(payload)
+                    .unwrap_or_else(|err| format!("<not serializable: {err}>"));
+                log::trace!("{method} payload: {payload_json}");
+            }
             request_builder = request_builder.json(&payload);
         }
 
-        let http_request = request_builder.build()?;
-        let http_response = self.client.execute(http_request).await?;
-        let http_response_text = http_response.text().await?;
+        let http_request = request_builder.build().map_err(GatewayError::transport)?;
+        let http_response = self
+            .client
+            .execute(http_request)
+            .await
+            .map_err(GatewayError::transport)?;
+        let status = http_response.status();
+        let http_response_text = http_response
+            .text()
+            .await
+            .map_err(GatewayError::transport)?;
         log::trace!("{method} response: {http_response_text}");
 
-        let decoded = serde_json::from_str::<G::DecodedJson>(&http_response_text)?;
+        let decoded =
+            serde_json::from_str::<G::DecodedJson>(&http_response_text).map_err(|err| {
+                GatewayError::invalid_json(Some(status.as_u16()), err, &http_response_text)
+            })?;
 
         request.process_json(decoded)
     }
@@ -65,7 +85,10 @@ impl GatewayAsyncService for GatewayHttpProxy {
         Self::new(uri.to_owned())
     }
 
-    fn request<G>(&self, request: G) -> impl std::future::Future<Output = anyhow::Result<G::Result>>
+    fn request<G>(
+        &self,
+        request: G,
+    ) -> impl std::future::Future<Output = Result<G::Result, GatewayError>>
     where
         G: multiversx_sdk::gateway::GatewayRequest,
     {

@@ -33,15 +33,11 @@ impl TxResponse {
                 status: tx_result.result_status,
                 message: tx_result.result_message,
             },
+            // the ESDT transfer log comes first, like in `TxResult::all_logs`
             logs: tx_result
-                .result_logs
-                .iter()
-                .map(|tx_log| Log {
-                    address: tx_log.address.clone(),
-                    endpoint: tx_log.endpoint.to_string(),
-                    topics: tx_log.topics.clone(),
-                    data: tx_log.data.clone(),
-                })
+                .esdt_transfer_log
+                .into_iter()
+                .chain(tx_result.result_logs)
                 .collect(),
             gas_used: tx_result.gas_used.as_u64(),
             ..Default::default()

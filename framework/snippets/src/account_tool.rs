@@ -1,4 +1,4 @@
-use crate::sdk_core::data::esdt::EsdtBalance;
+use crate::{InteractorError, InteractorResult, sdk_core::data::esdt::EsdtBalance};
 use multiversx_chain_scenario_format::interpret_trait::IntoRaw;
 use multiversx_sc_scenario::{
     imports::Bech32Address,
@@ -18,11 +18,17 @@ use std::collections::{BTreeMap, HashMap};
 pub async fn print_account_as_scenario_set_state<GatewayProxy: GatewayAsyncService>(
     gateway_proxy: GatewayProxy,
     address_bech32_string: String,
-) {
-    let address = Bech32Address::from_bech32_string(address_bech32_string);
-    let (_, set_state) = retrieve_account_as_scenario_set_state(&gateway_proxy, &address).await;
+) -> InteractorResult<()> {
+    let address =
+        Bech32Address::try_from_bech32_string(address_bech32_string.clone()).map_err(|err| {
+            InteractorError::Setup(anyhow::anyhow!(
+                "invalid address {address_bech32_string:?}: {err}"
+            ))
+        })?;
+    let (_, set_state) = retrieve_account_as_scenario_set_state(&gateway_proxy, &address).await?;
     let scenario = build_scenario(set_state);
     println!("{}", scenario.into_raw().to_json_string());
+    Ok(())
 }
 
 fn build_scenario(set_state: SetStateStep) -> Scenario {
@@ -34,14 +40,21 @@ fn build_scenario(set_state: SetStateStep) -> Scenario {
     }
 }
 
+/// Retrieves an account via the API, as a chain simulator set-state account
+/// and as a scenario set-state step.
+///
+/// Fails if the account or its storage cannot be retrieved.
+/// ESDT tokens and roles that cannot be retrieved are reported on stderr and left out.
 pub async fn retrieve_account_as_scenario_set_state<GatewayProxy: GatewayAsyncService>(
     api: &GatewayProxy,
     bech32_address: &Bech32Address,
-) -> (SetStateAccount, SetStateStep) {
+) -> InteractorResult<(SetStateAccount, SetStateStep)> {
     let sdk_account = api
         .request(GetAccountRequest::new(bech32_address))
         .await
-        .unwrap();
+        .map_err(|err| {
+            InteractorError::gateway(format!("retrieve the account of {bech32_address}"), err)
+        })?;
 
     let account_esdt = api
         .request(GetAccountEsdtTokensRequest::new(bech32_address))
@@ -60,9 +73,9 @@ pub async fn retrieve_account_as_scenario_set_state<GatewayProxy: GatewayAsyncSe
     let account_storage = api
         .request(GetAccountStorageRequest::new(bech32_address))
         .await
-        .unwrap_or_else(|err| {
-            panic!("failed to retrieve storage for address {bech32_address}: {err}")
-        });
+        .map_err(|err| {
+            InteractorError::gateway(format!("retrieve the storage of {bech32_address}"), err)
+        })?;
 
     let account_state = set_account(
         sdk_account.clone(),
@@ -73,10 +86,10 @@ pub async fn retrieve_account_as_scenario_set_state<GatewayProxy: GatewayAsyncSe
 
     let set_state_account = SetStateAccount::from(sdk_account).with_storage(account_storage);
     let set_state_step = SetStateStep::new();
-    (
+    Ok((
         set_state_account,
         set_state_step.put_account(bech32_address, account_state),
-    )
+    ))
 }
 
 fn set_account(
@@ -92,7 +105,7 @@ fn set_account(
     account_state.username = Some(format!("str:{}", account.username.as_str()).into());
     account_state.storage = convert_storage(account_storage);
 
-    for (_, esdt_balance) in account_esdt.iter() {
+    for esdt_balance in account_esdt.values() {
         let token_id_expr = format!("str:{}", esdt_balance.token_identifier);
         account_state =
             account_state.esdt_balance(token_id_expr.as_str(), esdt_balance.balance.as_str());

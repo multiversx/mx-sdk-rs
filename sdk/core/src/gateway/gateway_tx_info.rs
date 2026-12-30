@@ -1,8 +1,8 @@
 use crate::data::transaction::{ApiTransactionResult, GetTransactionResponse};
-use anyhow::anyhow;
 
 use super::{
-    GET_TRANSACTION_INFO_ENDPOINT, GatewayRequest, GatewayRequestType, WITH_RESULTS_QUERY_PARAM,
+    GET_TRANSACTION_INFO_ENDPOINT, GatewayError, GatewayRequest, GatewayRequestType,
+    WITH_RESULTS_QUERY_PARAM,
 };
 
 /// Retrieves transaction data from the network.
@@ -46,9 +46,9 @@ impl GatewayRequest for GetTxInfo<'_> {
         endpoint
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.transaction),
         }
     }

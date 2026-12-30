@@ -1,5 +1,9 @@
 use multiversx_chain_core::std::Bech32Address;
+use multiversx_chain_core::types::tx_model::TxSignature;
 use serde::{Deserialize, Serialize};
+
+use super::transaction_options::TransactionOptions;
+use super::transaction_version::TransactionVersion;
 
 /// Represents the structure that maps and validates user input for publishing a new transaction.
 ///
@@ -16,16 +20,39 @@ pub struct Transaction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub signature: Option<String>,
+    pub signature: Option<TxSignature>,
     #[serde(rename = "chainID")]
     pub chain_id: String,
-    pub version: u32,
-    #[serde(skip_serializing_if = "is_zero", default)]
-    pub options: u32,
+    pub version: TransactionVersion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<TransactionOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relayer: Option<Bech32Address>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relayer_signature: Option<TxSignature>,
 }
 
-/// This is only used for serialization.
-#[allow(clippy::trivially_copy_pass_by_ref)]
-fn is_zero(num: &u32) -> bool {
-    *num == 0
+impl Transaction {
+    /// The bytes a wallet signs: the transaction serialized to JSON, without
+    /// `signature` and `relayerSignature`.
+    ///
+    /// When [`should_sign_with_hash`](Self::should_sign_with_hash) is `true`,
+    /// the signature is over the keccak256 of these bytes instead.
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        let mut tx = self.clone();
+        tx.signature = None;
+        tx.relayer_signature = None;
+        serde_json::to_vec(&tx).expect("a transaction always serializes to JSON")
+    }
+
+    pub fn should_sign_with_hash(&self) -> bool {
+        if !self.version.supports_options() {
+            return false;
+        }
+
+        self.options
+            .as_ref()
+            .map(|o| o.sign_with_hash())
+            .unwrap_or(false)
+    }
 }

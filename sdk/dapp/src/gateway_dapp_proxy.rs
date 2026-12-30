@@ -1,5 +1,7 @@
 use gloo_net::http::Request;
-use multiversx_sdk::gateway::{GatewayAsyncService, GatewayRequest, GatewayRequestType};
+use multiversx_sdk::gateway::{
+    GatewayAsyncService, GatewayError, GatewayRequest, GatewayRequestType,
+};
 
 /// Allows communication with the MultiversX gateway API.
 #[derive(Clone, Debug)]
@@ -16,7 +18,7 @@ impl GatewayDappProxy {
 
     /// Performs a request to the gateway.
     /// Can be either GET or POST, depending on the argument.
-    pub async fn http_request<G>(&self, request: G) -> anyhow::Result<G::Result>
+    pub async fn http_request<G>(&self, request: G) -> Result<G::Result, GatewayError>
     where
         G: GatewayRequest,
     {
@@ -26,16 +28,29 @@ impl GatewayDappProxy {
             GatewayRequestType::Post => Request::post(&url),
         };
 
+        // gloo errors hold JS values, which are not `Send`: only their message is kept
         let response = if let Some(payload) = request.get_payload() {
-            request_builder.json(&payload)?.send().await?
+            request_builder
+                .json(&payload)
+                .map_err(transport_error)?
+                .send()
+                .await
         } else {
-            request_builder.send().await?
-        };
+            request_builder.send().await
+        }
+        .map_err(transport_error)?;
 
-        let decoded = response.json::<G::DecodedJson>().await?;
+        let status = response.status();
+        let text = response.text().await.map_err(transport_error)?;
+        let decoded = serde_json::from_str::<G::DecodedJson>(&text)
+            .map_err(|err| GatewayError::invalid_json(Some(status), err, &text))?;
 
         request.process_json(decoded)
     }
+}
+
+fn transport_error(err: gloo_net::Error) -> GatewayError {
+    GatewayError::transport(err.to_string())
 }
 
 impl GatewayAsyncService for GatewayDappProxy {
@@ -45,7 +60,10 @@ impl GatewayAsyncService for GatewayDappProxy {
         Self::new(uri.to_owned())
     }
 
-    fn request<G>(&self, request: G) -> impl std::future::Future<Output = anyhow::Result<G::Result>>
+    fn request<G>(
+        &self,
+        request: G,
+    ) -> impl std::future::Future<Output = Result<G::Result, GatewayError>>
     where
         G: multiversx_sdk::gateway::GatewayRequest,
     {

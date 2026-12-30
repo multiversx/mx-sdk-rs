@@ -1,20 +1,24 @@
-use multiversx_sc_snippets::imports::{EsdtLocalRole, EsdtTokenType, RustBigUint};
-use system_sc_interact::{Config, NftDummyAttributes, SysFuncCallsInteract};
+use multiversx_sc_snippets::imports::{
+    ConnectionConfig, EsdtLocalRole, EsdtTokenType, InteractorResult, RustBigUint,
+};
+use system_sc_interact::{NftDummyAttributes, SysFuncCallsInteract};
 
 const ISSUE_COST: u64 = 50000000000000000u64;
 
 #[tokio::test]
 #[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
-async fn cs_builtin_run_tests() {
-    cs_builtin_func_tokens_test().await;
-    change_to_dynamic_test().await;
-    update_token_test().await;
-    modify_creator().await;
-    transfer_role().await;
+async fn cs_builtin_run_tests() -> InteractorResult<()> {
+    cs_builtin_func_tokens_test().await?;
+    change_to_dynamic_test().await?;
+    update_token_test().await?;
+    modify_creator().await?;
+    transfer_role().await?;
+
+    Ok(())
 }
 
-async fn cs_builtin_func_tokens_test() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn cs_builtin_func_tokens_test() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     interact
@@ -25,7 +29,7 @@ async fn cs_builtin_func_tokens_test() {
             EsdtTokenType::DynamicNFT,
             0usize,
         )
-        .await;
+        .await?;
 
     // issue dynamic SFT
     interact
@@ -36,7 +40,7 @@ async fn cs_builtin_func_tokens_test() {
             EsdtTokenType::DynamicSFT,
             0usize,
         )
-        .await;
+        .await?;
 
     // issue dynamic META
     interact
@@ -47,7 +51,7 @@ async fn cs_builtin_func_tokens_test() {
             EsdtTokenType::DynamicMeta,
             18usize,
         )
-        .await;
+        .await?;
 
     // issue dynamic META with all roles
     let _ = interact
@@ -58,7 +62,7 @@ async fn cs_builtin_func_tokens_test() {
             0usize,
             EsdtTokenType::DynamicMeta,
         )
-        .await;
+        .await?;
 
     // issue dynamic SFT with all roles
     let _ = interact
@@ -69,7 +73,7 @@ async fn cs_builtin_func_tokens_test() {
             0usize,
             EsdtTokenType::DynamicSFT,
         )
-        .await;
+        .await?;
 
     // issue dynamic NFT with all roles
     let dynamic_nft_token_id = interact
@@ -80,7 +84,7 @@ async fn cs_builtin_func_tokens_test() {
             0usize,
             EsdtTokenType::DynamicNFT,
         )
-        .await;
+        .await?;
 
     println!("Dynamic NFT token id issued: {dynamic_nft_token_id:?}");
 
@@ -98,14 +102,14 @@ async fn cs_builtin_func_tokens_test() {
             },
             &[],
         )
-        .await;
+        .await?;
 
     println!("Dynamic NFT minted at nonce {nonce:?}");
 
     // modify royalties
     interact
         .modify_royalties(dynamic_nft_token_id.as_bytes(), nonce, 20u64)
-        .await;
+        .await?;
 
     println!("Royalties changed for {dynamic_nft_token_id:?} with nonce {nonce:?}");
 
@@ -113,10 +117,10 @@ async fn cs_builtin_func_tokens_test() {
     let uris = vec!["thisianuri.com".to_string()];
     interact
         .set_new_uris(dynamic_nft_token_id.as_bytes(), nonce, &uris)
-        .await;
+        .await?;
     interact
         .check_nft_uris(&dynamic_nft_token_id, nonce, &uris)
-        .await;
+        .await?;
 
     println!("New uris set for {dynamic_nft_token_id:?} with nonce {nonce:?}");
 
@@ -135,10 +139,10 @@ async fn cs_builtin_func_tokens_test() {
             },
             &uris,
         )
-        .await;
+        .await?;
     interact
         .check_nft_uris(&dynamic_nft_token_id, nonce, &uris)
-        .await;
+        .await?;
     println!("Metadata updated for {dynamic_nft_token_id:?} with nonce {nonce:?}");
 
     let uris = vec!["uri1_recreate1".to_string(), "uri2_recreate2".to_string()];
@@ -156,10 +160,10 @@ async fn cs_builtin_func_tokens_test() {
             },
             &uris,
         )
-        .await;
+        .await?;
     interact
         .check_nft_uris(&dynamic_nft_token_id, nonce, &uris)
-        .await;
+        .await?;
     println!(
         "Metadata recreated for {dynamic_nft_token_id:?} with nonce {nonce:?}. A new token has been created."
     );
@@ -178,17 +182,19 @@ async fn cs_builtin_func_tokens_test() {
             },
             &[],
         )
-        .await;
+        .await?;
     interact
         .check_nft_uris(&dynamic_nft_token_id, nonce, &[])
-        .await;
+        .await?;
     println!(
         "Metadata recreated for {dynamic_nft_token_id:?} with nonce {nonce:?}. A new token has been created."
     );
+
+    Ok(())
 }
 
-async fn change_to_dynamic_test() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn change_to_dynamic_test() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue NFT with all roles
     let _ = interact
@@ -199,7 +205,7 @@ async fn change_to_dynamic_test() {
             0usize,
             EsdtTokenType::NonFungible,
         )
-        .await;
+        .await?;
 
     // issue META token with all roles
     let meta_token_id = interact
@@ -210,10 +216,10 @@ async fn change_to_dynamic_test() {
             18usize,
             EsdtTokenType::MetaFungible,
         )
-        .await;
+        .await?;
 
     // change META to dynamic
-    interact.change_to_dynamic(meta_token_id.as_bytes()).await;
+    interact.change_to_dynamic(meta_token_id.as_bytes()).await?;
 
     // issue SFT token with all roles
     let sft_token_id = interact
@@ -224,14 +230,16 @@ async fn change_to_dynamic_test() {
             18usize,
             EsdtTokenType::SemiFungible,
         )
-        .await;
+        .await?;
 
     // change SFT to dynamic
-    interact.change_to_dynamic(sft_token_id.as_bytes()).await;
+    interact.change_to_dynamic(sft_token_id.as_bytes()).await?;
+
+    Ok(())
 }
 
-async fn update_token_test() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn update_token_test() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue NFT with all roles
     let nft_token_id = interact
@@ -242,14 +250,16 @@ async fn update_token_test() {
             0usize,
             EsdtTokenType::NonFungible,
         )
-        .await;
+        .await?;
 
     // update NFT
-    interact.update_token(nft_token_id.as_bytes()).await;
+    interact.update_token(nft_token_id.as_bytes()).await?;
+
+    Ok(())
 }
 
-async fn modify_creator() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn modify_creator() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_nft_token_id = interact
@@ -260,12 +270,12 @@ async fn modify_creator() {
             EsdtTokenType::DynamicNFT,
             0usize,
         )
-        .await;
+        .await?;
 
     // set roles
     interact
         .set_roles(&dynamic_nft_token_id, vec![EsdtLocalRole::NftCreate])
-        .await;
+        .await?;
 
     // mint NFT
     let nonce = interact
@@ -281,7 +291,7 @@ async fn modify_creator() {
             },
             &[],
         )
-        .await;
+        .await?;
 
     println!("Dynamic NFT minted at nonce {nonce:?}");
 
@@ -291,21 +301,23 @@ async fn modify_creator() {
             dynamic_nft_token_id.as_bytes(),
             vec![EsdtLocalRole::ModifyCreator],
         )
-        .await;
+        .await?;
 
     // send to other_address
     interact
         .send_esdt(dynamic_nft_token_id.as_bytes(), 1u64, 1u64.into())
-        .await;
+        .await?;
 
     // modify creator
     interact
         .modify_creator(dynamic_nft_token_id.as_bytes(), nonce)
-        .await;
+        .await?;
+
+    Ok(())
 }
 
-async fn transfer_role() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn transfer_role() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_nft_token_id = interact
@@ -316,21 +328,23 @@ async fn transfer_role() {
             EsdtTokenType::DynamicNFT,
             0usize,
         )
-        .await;
+        .await?;
 
     // set roles
     interact
         .set_roles(&dynamic_nft_token_id, vec![EsdtLocalRole::Transfer])
-        .await;
+        .await?;
 
     // get roles
-    interact.get_roles(dynamic_nft_token_id.as_bytes()).await;
+    interact.get_roles(dynamic_nft_token_id.as_bytes()).await?;
+
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "run on demand"]
-async fn get_token_properties() {
-    let mut interact = SysFuncCallsInteract::init(Config::chain_simulator_config()).await;
+async fn get_token_properties() -> InteractorResult<()> {
+    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_meta_esdt_token_id = interact
@@ -341,12 +355,12 @@ async fn get_token_properties() {
             EsdtTokenType::DynamicMeta,
             18usize,
         )
-        .await;
+        .await?;
 
     // get properties
     let token_properties = interact
         .get_token_properties(dynamic_meta_esdt_token_id.as_bytes())
-        .await;
+        .await?;
 
     assert!(token_properties.owner_address == interact.wallet_address.to_address());
     assert!(token_properties.token_name == "TESTMETA");
@@ -364,4 +378,6 @@ async fn get_token_properties() {
     assert!(!token_properties.can_transfer_nft_create_role);
     assert!(!token_properties.nft_create_stopped);
     assert!(token_properties.num_wiped == 0usize);
+
+    Ok(())
 }

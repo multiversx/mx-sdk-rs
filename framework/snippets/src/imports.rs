@@ -1,13 +1,15 @@
 pub use crate::multiversx_sc_scenario::imports::*;
 
 pub use crate::{
-    InteractorBase, InteractorIntoSdkTransaction, InteractorPrepareAsync, InteractorRunAsync,
-    InteractorSimulateGasAsync, SimulateGas, StepBuffer, dns_address_for_name,
+    BatchError, ChainSimulatorOutcome, DispatchError, FileError, InteractorBase, InteractorError,
+    InteractorIntoSdkTransaction, InteractorPrepareAsync, InteractorResult, InteractorRunAsync,
+    InteractorSimulateGasAsync, InvalidResponse, SigningError, SimulateGas, StepBuffer,
+    TxBatchResults, Validator, WalletError, dns_address_for_name,
 };
 
-pub use crate::sdk::{
-    data::keystore::InsertPassword, test_wallets, validator::Validator, wallet::Wallet,
-};
+pub use crate::config::*;
+pub use crate::sdk::gateway::SetStateAccount;
+pub use crate::wallet::{Wallet, test_wallets};
 
 pub use env_logger;
 

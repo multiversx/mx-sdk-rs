@@ -16,12 +16,12 @@ use multiversx_sc_snippets::imports::*;
 
 impl ComposabilityInteract {
     fn load_layout(&self) -> CallTreeLayout {
-        CallTreeLayout::load_from_file(&self.config.call_tree_path)
+        CallTreeLayout::load_from_file(&self.config.general.call_tree_path)
     }
 
     async fn cmd_update_gas(&mut self) {
         println!("Updating gas estimates...");
-        let layout_path = self.config.call_tree_path.clone();
+        let layout_path = self.config.general.call_tree_path.clone();
         let mut layout = self.load_layout();
         layout.fill_gas_estimates();
         layout.save_to_file(&layout_path);
@@ -52,7 +52,7 @@ impl ComposabilityInteract {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> InteractorResult<()> {
     env_logger::init();
 
     let cli = mesh_interact_cli::InteractCli::parse();
@@ -62,20 +62,25 @@ async fn main() {
             call_tree_config_gen::generate_layouts(*n);
         }
         Some(mesh_interact_cli::InteractCliCommand::UpdateGas) => {
-            ComposabilityInteract::init().await.cmd_update_gas().await;
+            ComposabilityInteract::init().await?.cmd_update_gas().await;
         }
         Some(mesh_interact_cli::InteractCliCommand::Setup) => {
-            ComposabilityInteract::init().await.cmd_setup().await;
+            ComposabilityInteract::init().await?.cmd_setup().await;
         }
         Some(mesh_interact_cli::InteractCliCommand::Bump) => {
-            ComposabilityInteract::init().await.cmd_bump().await;
+            ComposabilityInteract::init().await?.cmd_bump().await;
         }
         Some(mesh_interact_cli::InteractCliCommand::Info) => {
-            ComposabilityInteract::init().await.query_trace_info().await;
+            ComposabilityInteract::init()
+                .await?
+                .query_trace_info()
+                .await;
         }
         Some(mesh_interact_cli::InteractCliCommand::Full) => {
-            ComposabilityInteract::init().await.cmd_full().await;
+            ComposabilityInteract::init().await?.cmd_full().await;
         }
         None => {}
     }
+
+    Ok(())
 }

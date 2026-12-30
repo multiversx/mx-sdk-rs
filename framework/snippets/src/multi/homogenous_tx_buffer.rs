@@ -9,7 +9,9 @@ use multiversx_sc_scenario::{
 };
 use multiversx_sdk::gateway::GatewayAsyncService;
 
-use crate::{InteractorBase, InteractorEnvExec, InteractorStep, StepBuffer};
+use crate::{
+    InteractorBase, InteractorEnvExec, InteractorResult, InteractorStep, StepBuffer, TxBatchResults,
+};
 
 pub struct HomogenousTxBuffer<'w, GatewayProxy, Step, RH>
 where
@@ -60,16 +62,43 @@ where
         self
     }
 
-    pub async fn run(mut self) -> Vec<<RH::ListReturns as NestedTupleFlatten>::Unpacked> {
+    /// Executes all the transactions, see [`InteractorBase::try_multi_sc_exec`].
+    ///
+    /// The error is for the batch as a whole (nothing was sent, or a broadcast failed).
+    /// Otherwise there is one result per transaction, in the order they were pushed;
+    /// [`TxBatchResults::combine`] turns them into all the values, or one error:
+    ///
+    /// ```ignore
+    /// let values = buffer.try_run().await?.combine()?;
+    /// ```
+    pub async fn try_run(
+        mut self,
+    ) -> InteractorResult<TxBatchResults<<RH::ListReturns as NestedTupleFlatten>::Unpacked>> {
         let mut step_buffer = StepBuffer::default();
         for step in &mut self.steps {
             step_buffer.refs.push(step.step.as_interactor_step());
         }
-        self.env.world.multi_sc_exec(step_buffer).await;
+        let outcomes = self.env.world.try_multi_sc_exec(step_buffer).await?;
 
-        self.steps
-            .into_iter()
-            .map(|step| step.process_result())
-            .collect()
+        Ok(TxBatchResults::new(
+            self.steps
+                .into_iter()
+                .zip(outcomes)
+                .map(|(step, outcome)| outcome.map(|()| step.process_result()))
+                .collect(),
+        ))
+    }
+
+    /// Executes all the transactions.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the batch, or any of its transactions, fails; the message lists all the failed
+    /// transactions. See [`Self::try_run`].
+    pub async fn run(self) -> Vec<<RH::ListReturns as NestedTupleFlatten>::Unpacked> {
+        self.try_run()
+            .await
+            .and_then(|results| Ok(results.combine()?))
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 }

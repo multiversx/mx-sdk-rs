@@ -1,7 +1,6 @@
 use crate::data::transaction::{ResponseTransaction, Transaction};
-use anyhow::anyhow;
 
-use super::{GatewayRequest, GatewayRequestType, SEND_TRANSACTION_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, SEND_TRANSACTION_ENDPOINT};
 
 /// Sends a single transaction.
 pub struct SendTxRequest<'a>(pub &'a Transaction);
@@ -23,9 +22,9 @@ impl GatewayRequest for SendTxRequest<'_> {
         SEND_TRANSACTION_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok(b.tx_hash),
         }
     }

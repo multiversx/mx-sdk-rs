@@ -10,9 +10,11 @@ use multiversx_sc_scenario::{
     scenario::tx_to_step::TxToStep,
     scenario_model::{ScDeployStep, TxResponse},
 };
-use multiversx_sdk::{data::transaction::Transaction, gateway::GatewayAsyncService};
+use multiversx_sdk::{
+    chain_core::types::GasResult, data::transaction::Transaction, gateway::GatewayAsyncService,
+};
 
-use crate::{InteractorBase, InteractorSimulateGasAsync};
+use crate::{InteractorBase, InteractorError, InteractorResult, InteractorSimulateGasAsync};
 
 use super::{
     InteractorEnvExec, InteractorExecStep, InteractorIntoSdkTransaction, InteractorPrepareAsync,
@@ -20,7 +22,7 @@ use super::{
 };
 
 #[allow(clippy::type_complexity)]
-async fn run_async_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH>(
+async fn dispatch_async_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH>(
     tx: Tx<
         InteractorEnvExec<'w, GatewayProxy>,
         From,
@@ -30,7 +32,7 @@ async fn run_async_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH>(
         DeployCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> <RH::ListReturns as NestedTupleFlatten>::Unpacked
+) -> InteractorResult<<RH::ListReturns as NestedTupleFlatten>::Unpacked>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -44,9 +46,9 @@ where
     step_wrapper
         .env
         .world
-        .sc_deploy(&mut step_wrapper.step)
-        .await;
-    step_wrapper.process_result()
+        .sc_deploy_dispatch(&mut step_wrapper.step)
+        .await?;
+    Ok(step_wrapper.process_result())
 }
 
 #[allow(clippy::type_complexity)]
@@ -60,7 +62,7 @@ async fn run_simulate_deploy<'w, GatewayProxy, From, Payment, Gas, CodeValue, RH
         DeployCall<InteractorEnvExec<'w, GatewayProxy>, Code<CodeValue>>,
         RH,
     >,
-) -> u64
+) -> InteractorResult<GasResult>
 where
     GatewayProxy: GatewayAsyncService,
     From: TxFromSpecified<InteractorEnvExec<'w, GatewayProxy>>,
@@ -98,8 +100,8 @@ where
 {
     type Result = <RH::ListReturns as NestedTupleFlatten>::Unpacked;
 
-    fn run(self) -> impl std::future::Future<Output = Self::Result> {
-        run_async_deploy(self)
+    fn try_run(self) -> impl std::future::Future<Output = InteractorResult<Self::Result>> {
+        dispatch_async_deploy(self)
     }
 }
 
@@ -149,7 +151,7 @@ where
     CodeValue: TxCodeValue<InteractorEnvExec<'w, GatewayProxy>>,
     RH: RHListExec<TxResponse, InteractorEnvExec<'w, GatewayProxy>>,
 {
-    fn simulate_gas(self) -> impl std::future::Future<Output = u64> {
+    fn try_simulate_gas(self) -> impl std::future::Future<Output = InteractorResult<GasResult>> {
         run_simulate_deploy(self)
     }
 }

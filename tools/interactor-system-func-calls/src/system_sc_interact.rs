@@ -1,23 +1,19 @@
 mod system_sc_interact_cli;
-mod system_sc_interact_config;
-mod system_sc_interact_state;
 
 use std::collections::HashMap;
 
 use clap::Parser;
 pub use system_sc_interact_cli::NftDummyAttributes;
-pub use system_sc_interact_config::Config;
-use system_sc_interact_state::State;
 
 use multiversx_sc_snippets::{
     imports::*,
-    sdk::{data::esdt::EsdtBalance, utils::base64_decode},
+    sdk::{chain_core::std::base64_decode, data::esdt::EsdtBalance},
 };
 
-pub async fn system_sc_interact_cli() {
+pub async fn system_sc_interact_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut basic_interact = SysFuncCallsInteract::init(Config::load_config()).await;
+    let mut basic_interact = SysFuncCallsInteract::from_config().await?;
 
     let cli = system_sc_interact_cli::InteractCli::parse();
     match &cli.command {
@@ -30,7 +26,8 @@ pub async fn system_sc_interact_cli() {
                     args.num_decimals,
                     args.token_type.into(),
                 )
-                .await;
+                .await?;
+            Ok(())
         }
         Some(system_sc_interact_cli::InteractCliCommand::Mint(args)) => {
             basic_interact
@@ -39,7 +36,7 @@ pub async fn system_sc_interact_cli() {
                     args.nonce,
                     args.amount.clone(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::SetRoles(args)) => {
             basic_interact
@@ -51,69 +48,60 @@ pub async fn system_sc_interact_cli() {
                         .map(EsdtLocalRole::from)
                         .collect(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::Burn(args)) => {
             basic_interact
                 .burn_token(args.token_id.as_bytes(), args.nonce, args.amount.clone())
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::PauseToken(args)) => {
-            basic_interact.pause_token(args.token_id.as_bytes()).await;
+            basic_interact.pause_token(args.token_id.as_bytes()).await
         }
         Some(system_sc_interact_cli::InteractCliCommand::UnpauseToken(args)) => {
-            basic_interact.unpause_token(args.token_id.as_bytes()).await;
+            basic_interact.unpause_token(args.token_id.as_bytes()).await
         }
         Some(system_sc_interact_cli::InteractCliCommand::FreezeToken(args)) => {
             basic_interact
-                .freeze_token(
-                    args.token_id.as_bytes(),
-                    &Bech32Address::from_bech32_string(args.address.clone()),
-                )
-                .await;
+                .freeze_token(args.token_id.as_bytes(), &parse_address(&args.address)?)
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::UnfreezeToken(args)) => {
             basic_interact
-                .unfreeze_token(
-                    args.token_id.as_bytes(),
-                    &Bech32Address::from_bech32_string(args.address.clone()),
-                )
-                .await;
+                .unfreeze_token(args.token_id.as_bytes(), &parse_address(&args.address)?)
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::FreezeNFT(args)) => {
             basic_interact
                 .freeze_nft(
                     args.token_id.as_bytes(),
                     args.nft_nonce,
-                    &Bech32Address::from_bech32_string(args.address.clone()),
+                    &parse_address(&args.address)?,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::UnfreezeNFT(args)) => {
             basic_interact
                 .unfreeze_nft(
                     args.token_id.as_bytes(),
                     args.nft_nonce,
-                    &Bech32Address::from_bech32_string(args.address.clone()),
+                    &parse_address(&args.address)?,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::WipeToken(args)) => {
             basic_interact
-                .wipe_token(
-                    args.token_id.as_bytes(),
-                    &Bech32Address::from_bech32_string(args.address.clone()),
-                )
-                .await;
+                .wipe_token(args.token_id.as_bytes(), &parse_address(&args.address)?)
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::WipeNFT(args)) => {
             basic_interact
                 .wipe_nft(
                     args.token_id.as_bytes(),
                     args.nft_nonce,
-                    &Bech32Address::from_bech32_string(args.address.clone()),
+                    &parse_address(&args.address)?,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::IssueNFTCollection(args)) => {
             basic_interact
@@ -122,7 +110,7 @@ pub async fn system_sc_interact_cli() {
                     args.display_name.as_bytes(),
                     args.ticker.as_bytes(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::CreateNFT(args)) => {
             basic_interact
@@ -138,7 +126,8 @@ pub async fn system_sc_interact_cli() {
                     },
                     &Vec::new(),
                 )
-                .await;
+                .await?;
+            Ok(())
         }
         Some(system_sc_interact_cli::InteractCliCommand::IssueFungible(args)) => {
             basic_interact
@@ -149,7 +138,7 @@ pub async fn system_sc_interact_cli() {
                     args.supply.clone(),
                     args.num_decimals,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::IssueSftCollection(args)) => {
             basic_interact
@@ -158,7 +147,7 @@ pub async fn system_sc_interact_cli() {
                     args.display_name.as_bytes(),
                     args.ticker.as_bytes(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::MintSft(args)) => {
             basic_interact
@@ -169,7 +158,7 @@ pub async fn system_sc_interact_cli() {
                     args.royalties,
                     args.hash.as_bytes(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::RegisterMetaEsdt(args)) => {
             basic_interact
@@ -179,17 +168,17 @@ pub async fn system_sc_interact_cli() {
                     args.ticker.as_bytes(),
                     args.num_decimals,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::ChangeSftMetaEsdt(args)) => {
             basic_interact
                 .change_sft_meta_esdt(args.token_id.as_bytes(), args.num_decimals)
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::UnsetRoles(args)) => {
             basic_interact
                 .unset_roles(
-                    &Bech32Address::from_bech32_string(args.address.clone()),
+                    &parse_address(&args.address)?,
                     args.token_id.as_bytes(),
                     args.roles
                         .clone()
@@ -197,65 +186,78 @@ pub async fn system_sc_interact_cli() {
                         .map(EsdtLocalRole::from)
                         .collect(),
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::TransferOwnership(args)) => {
             basic_interact
-                .transfer_ownership(
-                    args.token_id.as_bytes(),
-                    &Bech32Address::from_bech32_string(args.new_owner.clone()),
-                )
-                .await;
+                .transfer_ownership(args.token_id.as_bytes(), &parse_address(&args.new_owner)?)
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::TransferNftCreateRole(args)) => {
             basic_interact
                 .transfer_nft_create_role(
                     args.token_id.as_bytes(),
-                    &Bech32Address::from_bech32_string(args.old_owner.clone()),
-                    &Bech32Address::from_bech32_string(args.new_owner.clone()),
+                    &parse_address(&args.old_owner)?,
+                    &parse_address(&args.new_owner)?,
                 )
-                .await;
+                .await
         }
         Some(system_sc_interact_cli::InteractCliCommand::ControlChanges(args)) => {
             basic_interact
                 .control_changes(args.token_id.as_bytes())
-                .await;
+                .await
         }
-
-        None => {}
+        None => Ok(()),
     }
+}
+
+/// Parses a bech32 address given on the command line.
+fn parse_address(address: &str) -> InteractorResult<Bech32Address> {
+    Bech32Address::try_from_bech32_string(address.to_owned())
+        .map_err(|err| InteractorError::setup(format!("invalid address {address}: {err}")))
 }
 
 pub struct SysFuncCallsInteract {
     pub interactor: Interactor,
     pub wallet_address: Bech32Address,
     pub other_wallet_address: Bech32Address,
-    #[allow(unused)]
-    pub state: State,
 }
 
 impl SysFuncCallsInteract {
-    pub async fn init(config: Config) -> Self {
-        let mut interactor = Interactor::new(config.gateway_uri())
-            .await
-            .use_chain_simulator(config.is_chain_simulator());
+    /// Connects as configured in the crate's `config.toml`.
+    pub async fn from_config() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let _: ConnectionConfig = interactor.load_config_toml().await?;
+        Self::with_interactor(interactor).await
+    }
 
-        interactor.set_current_dir_from_workspace("tools/interactor-system-func-calls");
-        let wallet_address = interactor.register_wallet(test_wallets::carol()).await;
-        let other_wallet_address = interactor.register_wallet(test_wallets::carol()).await;
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
+        let interactor = Interactor::empty()
+            .with_current_dir(env!("CARGO_MANIFEST_DIR"))
+            .with_config(config)
+            .await?;
+        Self::with_interactor(interactor).await
+    }
 
-        // generate blocks until ESDTSystemSCAddress is enabled
-        interactor.generate_blocks_until_all_activations().await;
+    /// Registers the test wallets on a connected interactor.
+    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
+        let wallet_address = interactor
+            .try_register_wallet(test_wallets::carol())
+            .await?;
+        let other_wallet_address = interactor.try_register_wallet(test_wallets::mike()).await?;
 
-        Self {
+        Ok(Self {
             interactor,
             wallet_address: wallet_address.into(),
             other_wallet_address: other_wallet_address.into(),
-            state: State::load_state(),
-        }
+        })
     }
 
-    pub async fn get_token_properties(&mut self, token_id: &[u8]) -> TokenPropertiesResult {
+    pub async fn get_token_properties(
+        &mut self,
+        token_id: &[u8],
+    ) -> InteractorResult<TokenPropertiesResult> {
         println!("Fetching token properties of token {token_id:?}...");
 
         let res = self
@@ -265,12 +267,12 @@ impl SysFuncCallsInteract {
             .typed(ESDTSystemSCProxy)
             .get_token_properties(token_id)
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("Token properties: {:?}", res);
 
-        res
+        Ok(res)
     }
 
     pub async fn issue_fungible_token(
@@ -280,7 +282,7 @@ impl SysFuncCallsInteract {
         token_ticker: &[u8],
         initial_supply: RustBigUint,
         num_decimals: usize,
-    ) {
+    ) -> InteractorResult<()> {
         println!("Issuing fungible token...");
 
         let res = self
@@ -308,10 +310,12 @@ impl SysFuncCallsInteract {
                 },
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("TOKEN ID: {:?}", res);
+
+        Ok(())
     }
 
     pub async fn issue_non_fungible_collection(
@@ -319,7 +323,7 @@ impl SysFuncCallsInteract {
         issue_cost: RustBigUint,
         token_display_name: &[u8],
         token_ticker: &[u8],
-    ) {
+    ) -> InteractorResult<()> {
         println!("Issuing NFT Collection...");
 
         let nft_collection_id = self
@@ -344,10 +348,12 @@ impl SysFuncCallsInteract {
                 },
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("NFT Collection ID: {:?}", nft_collection_id);
+
+        Ok(())
     }
 
     pub async fn issue_semi_fungible_collection(
@@ -355,7 +361,7 @@ impl SysFuncCallsInteract {
         issue_cost: RustBigUint,
         token_display_name: &[u8],
         token_ticker: &[u8],
-    ) {
+    ) -> InteractorResult<()> {
         println!("Issuing SFT Collection...");
 
         let sft_collection_id = self
@@ -380,10 +386,12 @@ impl SysFuncCallsInteract {
                 },
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("SFT Collection ID: {:?}", sft_collection_id);
+
+        Ok(())
     }
 
     pub async fn issue_dynamic_token(
@@ -393,7 +401,7 @@ impl SysFuncCallsInteract {
         token_ticker: &[u8],
         token_type: EsdtTokenType,
         num_decimals: usize,
-    ) -> String {
+    ) -> InteractorResult<String> {
         println!("Registering dynamic token {token_ticker:?} of type {token_type:?}...");
 
         let token_id = self
@@ -411,12 +419,12 @@ impl SysFuncCallsInteract {
                 num_decimals,
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("TOKEN ID: {:?}", token_id);
 
-        token_id
+        Ok(token_id)
     }
 
     pub async fn issue_token_all_roles(
@@ -426,7 +434,7 @@ impl SysFuncCallsInteract {
         token_ticker: &[u8],
         num_decimals: usize,
         token_type: EsdtTokenType,
-    ) -> String {
+    ) -> InteractorResult<String> {
         println!(
             "Registering and setting all roles for token {token_ticker:?} of type {token_type:?}..."
         );
@@ -446,15 +454,19 @@ impl SysFuncCallsInteract {
                 num_decimals,
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("TOKEN ID: {:?}", token_id);
 
-        token_id
+        Ok(token_id)
     }
 
-    pub async fn set_roles_for_other(&mut self, token_id: &[u8], roles: Vec<EsdtLocalRole>) {
+    pub async fn set_roles_for_other(
+        &mut self,
+        token_id: &[u8],
+        roles: Vec<EsdtLocalRole>,
+    ) -> InteractorResult<()> {
         let wallet_address = &self.other_wallet_address.clone().into_address();
         println!("Setting the following roles: {roles:?} for {token_id:?} for other_address");
 
@@ -469,11 +481,17 @@ impl SysFuncCallsInteract {
                 EsdtTokenIdentifier::from(token_id),
                 roles.into_iter(),
             )
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn set_roles(&mut self, token_id: &str, roles: Vec<EsdtLocalRole>) {
+    pub async fn set_roles(
+        &mut self,
+        token_id: &str,
+        roles: Vec<EsdtLocalRole>,
+    ) -> InteractorResult<()> {
         let wallet_address = &self.wallet_address.clone().into_address();
         println!("Setting the following roles: {roles:?} for {token_id:?}");
 
@@ -488,11 +506,13 @@ impl SysFuncCallsInteract {
                 EsdtTokenIdentifier::from(token_id),
                 roles.into_iter(),
             )
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn get_roles(&mut self, token_id: &[u8]) {
+    pub async fn get_roles(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Retrieving special roles for {token_id:?}");
 
         let result = self
@@ -504,13 +524,15 @@ impl SysFuncCallsInteract {
             .typed(ESDTSystemSCProxy)
             .get_special_roles(EsdtTokenIdentifier::from(token_id))
             .returns(ReturnsRawResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("raw result for roles {result:?}");
+
+        Ok(())
     }
 
-    pub async fn change_to_dynamic(&mut self, token_id: &[u8]) {
+    pub async fn change_to_dynamic(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Changing the following token {token_id:?} to dynamic...");
 
         self.interactor
@@ -520,11 +542,13 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .change_to_dynamic(EsdtTokenIdentifier::from(token_id))
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn update_token(&mut self, token_id: &[u8]) {
+    pub async fn update_token(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Updating the following token {token_id:?} to the newest version...");
 
         self.interactor
@@ -534,8 +558,10 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .update_token(EsdtTokenIdentifier::from(token_id))
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     pub async fn mint_sft(
@@ -545,7 +571,7 @@ impl SysFuncCallsInteract {
         name: &[u8],
         royalties: u64,
         hash: &[u8],
-    ) {
+    ) -> InteractorResult<()> {
         println!("Minting SFT...");
 
         self.interactor
@@ -566,8 +592,10 @@ impl SysFuncCallsInteract {
                 },
                 &ManagedVec::new(),
             )
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     pub async fn register_meta_esdt(
@@ -576,7 +604,7 @@ impl SysFuncCallsInteract {
         token_display_name: &[u8],
         token_ticker: &[u8],
         num_decimals: usize,
-    ) {
+    ) -> InteractorResult<()> {
         println!("Registering meta ESDT...");
 
         let meta_esdt = self
@@ -602,13 +630,19 @@ impl SysFuncCallsInteract {
                 },
             )
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("Meta-ESDT ID: {:?}", meta_esdt);
+
+        Ok(())
     }
 
-    pub async fn change_sft_meta_esdt(&mut self, token_id: &[u8], num_decimals: usize) {
+    pub async fn change_sft_meta_esdt(
+        &mut self,
+        token_id: &[u8],
+        num_decimals: usize,
+    ) -> InteractorResult<()> {
         println!("Changing SFT to Meta-ESDT...");
 
         self.interactor
@@ -618,11 +652,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .change_sft_to_meta_esdt(token_id, num_decimals)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn mint_token(&mut self, token_id: &[u8], nonce: u64, amount: RustBigUint) {
+    pub async fn mint_token(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        amount: RustBigUint,
+    ) -> InteractorResult<()> {
         println!("Minting tokens...");
 
         self.interactor
@@ -632,11 +673,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_local_mint(token_id, nonce, amount)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn burn_token(&mut self, token_id: &[u8], nonce: u64, amount: RustBigUint) {
+    pub async fn burn_token(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        amount: RustBigUint,
+    ) -> InteractorResult<()> {
         println!("Burning tokens...");
 
         self.interactor
@@ -646,11 +694,13 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_local_burn(token_id, nonce, amount)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn pause_token(&mut self, token_id: &[u8]) {
+    pub async fn pause_token(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Pausing token...");
 
         self.interactor
@@ -660,11 +710,13 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .pause(token_id)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn unpause_token(&mut self, token_id: &[u8]) {
+    pub async fn unpause_token(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Unpausing token...");
 
         self.interactor
@@ -674,11 +726,17 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .unpause(token_id)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn freeze_token(&mut self, token_id: &[u8], address: &Bech32Address) {
+    pub async fn freeze_token(
+        &mut self,
+        token_id: &[u8],
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Freezing token...");
 
         self.interactor
@@ -688,11 +746,17 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .freeze(token_id, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn unfreeze_token(&mut self, token_id: &[u8], address: &Bech32Address) {
+    pub async fn unfreeze_token(
+        &mut self,
+        token_id: &[u8],
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Unfreezing token...");
 
         self.interactor
@@ -702,11 +766,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .unfreeze(token_id, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn freeze_nft(&mut self, token_id: &[u8], nonce: u64, address: &Bech32Address) {
+    pub async fn freeze_nft(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Freezing NFT/SFT/Meta-ESDT...");
 
         self.interactor
@@ -716,11 +787,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .freeze_nft(token_id, nonce, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn unfreeze_nft(&mut self, token_id: &[u8], nonce: u64, address: &Bech32Address) {
+    pub async fn unfreeze_nft(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Unfreezing NFT/SFT/Meta-ESDT...");
 
         self.interactor
@@ -730,11 +808,17 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .unfreeze_nft(token_id, nonce, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn wipe_token(&mut self, token_id: &[u8], address: &Bech32Address) {
+    pub async fn wipe_token(
+        &mut self,
+        token_id: &[u8],
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Wiping token...");
 
         self.interactor
@@ -744,11 +828,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .wipe(token_id, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn wipe_nft(&mut self, token_id: &[u8], nonce: u64, address: &Bech32Address) {
+    pub async fn wipe_nft(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        address: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Wiping NFT/SFT/Meta-ESDT...");
 
         self.interactor
@@ -758,8 +849,10 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .wipe_nft(token_id, nonce, address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -772,7 +865,7 @@ impl SysFuncCallsInteract {
         hash: &[u8],
         attributes: &T,
         uris: &[String],
-    ) -> u64 {
+    ) -> InteractorResult<u64> {
         println!("Minting NFT...");
 
         let uris = uris
@@ -788,7 +881,7 @@ impl SysFuncCallsInteract {
             .typed(UserBuiltinProxy)
             .esdt_nft_create(token_id, amount, name, royalties, hash, attributes, &uris)
             .returns(ReturnsResult)
-            .run()
+            .try_run()
             .await
     }
 
@@ -797,7 +890,7 @@ impl SysFuncCallsInteract {
         address: &Bech32Address,
         token_id: &[u8],
         roles: Vec<EsdtLocalRole>,
-    ) {
+    ) -> InteractorResult<()> {
         println!("Unsetting the following roles: {:?}", roles);
 
         self.interactor
@@ -807,11 +900,17 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .unset_special_roles(address, token_id, roles.into_iter())
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn transfer_ownership(&mut self, token_id: &[u8], new_owner: &Bech32Address) {
+    pub async fn transfer_ownership(
+        &mut self,
+        token_id: &[u8],
+        new_owner: &Bech32Address,
+    ) -> InteractorResult<()> {
         println!("Transferring token ownership...");
 
         self.interactor
@@ -821,8 +920,10 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .transfer_ownership(token_id, new_owner)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     pub async fn transfer_nft_create_role(
@@ -830,7 +931,7 @@ impl SysFuncCallsInteract {
         token_id: &[u8],
         old_owner: &Bech32Address,
         new_owner: &Bech32Address,
-    ) {
+    ) -> InteractorResult<()> {
         println!("Transferring NFT create role...");
 
         self.interactor
@@ -840,11 +941,13 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(ESDTSystemSCProxy)
             .transfer_nft_create_role(token_id, old_owner, new_owner)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn control_changes(&mut self, token_id: &[u8]) {
+    pub async fn control_changes(&mut self, token_id: &[u8]) -> InteractorResult<()> {
         println!("Control changes");
 
         self.interactor
@@ -867,11 +970,18 @@ impl SysFuncCallsInteract {
                     can_add_special_roles: Some(true),
                 },
             )
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn modify_royalties(&mut self, token_id: &[u8], nonce: u64, new_royalty: u64) {
+    pub async fn modify_royalties(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        new_royalty: u64,
+    ) -> InteractorResult<()> {
         println!("Modifying royalties for token {token_id:?} into {new_royalty:?}...");
 
         self.interactor
@@ -881,11 +991,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_modify_royalties(token_id, nonce, new_royalty)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn set_new_uris(&mut self, token_id: &[u8], nonce: u64, new_uris: &[String]) {
+    pub async fn set_new_uris(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        new_uris: &[String],
+    ) -> InteractorResult<()> {
         println!("Setting new uris for token {token_id:?} with nonce {nonce:?}...");
 
         let uris = new_uris
@@ -900,11 +1017,18 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_nft_set_new_uris(token_id, nonce, &uris)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn send_esdt(&mut self, token_id: &[u8], nonce: u64, amount: RustBigUint) {
+    pub async fn send_esdt(
+        &mut self,
+        token_id: &[u8],
+        nonce: u64,
+        amount: RustBigUint,
+    ) -> InteractorResult<()> {
         println!("Sending token {token_id:?} with nonce {nonce:?} to other_wallet_address...");
 
         self.interactor
@@ -912,12 +1036,14 @@ impl SysFuncCallsInteract {
             .from(&self.wallet_address)
             .to(&self.other_wallet_address)
             .single_esdt(&token_id.into(), nonce, &amount.into())
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     // changes creator into caller
-    pub async fn modify_creator(&mut self, token_id: &[u8], nonce: u64) {
+    pub async fn modify_creator(&mut self, token_id: &[u8], nonce: u64) -> InteractorResult<()> {
         println!(
             "Modifying the creator (into caller - other_wallet_address) for token {token_id:?} with nonce {nonce:?}..."
         );
@@ -929,8 +1055,10 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_nft_modify_creator(token_id, nonce)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -943,7 +1071,7 @@ impl SysFuncCallsInteract {
         hash: &[u8],
         new_attributes: &T,
         uris: &[String],
-    ) {
+    ) -> InteractorResult<()> {
         println!("Recreating the token {token_id:?} with nonce {nonce:?} with new attributes...");
 
         let uris = uris
@@ -958,8 +1086,10 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_metadata_recreate(token_id, nonce, name, royalties, hash, new_attributes, uris)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -972,7 +1102,7 @@ impl SysFuncCallsInteract {
         hash: &[u8],
         new_attributes: &T,
         uris: &[String],
-    ) {
+    ) -> InteractorResult<()> {
         println!("Updating the token {token_id:?} with nonce {nonce:?} with new attributes...");
 
         let uris = uris
@@ -987,18 +1117,22 @@ impl SysFuncCallsInteract {
             .gas(100_000_000u64)
             .typed(UserBuiltinProxy)
             .esdt_metadata_update(token_id, nonce, name, royalties, hash, new_attributes, uris)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    pub async fn get_account_esdt_tokens(&mut self) -> HashMap<String, EsdtBalance> {
+    pub async fn get_account_esdt_tokens(
+        &mut self,
+    ) -> InteractorResult<HashMap<String, EsdtBalance>> {
         println!(
             "Retrieving ESDT tokens for {}...",
             self.wallet_address.to_bech32_str()
         );
 
         self.interactor
-            .get_account_esdt(&self.wallet_address.to_address())
+            .try_get_account_esdt(&self.wallet_address.to_address())
             .await
     }
 
@@ -1007,8 +1141,8 @@ impl SysFuncCallsInteract {
         token_id: &String,
         nonce: u64,
         expected_uris: &[String],
-    ) {
-        let esdt_tokens = self.get_account_esdt_tokens().await;
+    ) -> InteractorResult<()> {
+        let esdt_tokens = self.get_account_esdt_tokens().await?;
         let nft_token_id = if nonce <= 10 {
             format!("{}-0{:x}", token_id, nonce)
         } else {
@@ -1024,13 +1158,15 @@ impl SysFuncCallsInteract {
         if expected_uris.is_empty() {
             assert_eq!(1, uris.len());
             assert_eq!(String::new(), uris[0]);
-            return;
+            return Ok(());
         }
 
         assert_eq!(expected_uris.len(), uris.len());
         for (index, uri) in uris.iter().enumerate() {
-            let uri_string = String::from_utf8(base64_decode(uri)).unwrap();
+            let uri_string = String::from_utf8(base64_decode(uri).unwrap()).unwrap();
             assert_eq!(expected_uris[index], uri_string);
         }
+
+        Ok(())
     }
 }

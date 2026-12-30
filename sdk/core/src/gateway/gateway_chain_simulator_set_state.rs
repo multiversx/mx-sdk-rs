@@ -1,15 +1,14 @@
-use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
-    io::{BufReader, BufWriter},
+    io::{BufReader, BufWriter, Write},
     path::Path,
 };
 
 use crate::data::account::Account;
 
-use super::{GatewayRequest, GatewayRequestType, SET_STATE_ENDPOINT};
+use super::{GatewayError, GatewayRequest, GatewayRequestType, SET_STATE_ENDPOINT};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetStateResponse {
@@ -75,13 +74,13 @@ impl SetStateAccount {
         self.with_storage(keys)
     }
 
-    pub fn add_to_state_file(self, path: &Path) {
+    /// Adds this account to the JSON state file at `path`, or replaces the account
+    /// with the same address. Creates the file if missing.
+    ///
+    /// A file that cannot be parsed is overwritten, keeping only this account.
+    pub fn add_to_state_file(self, path: &Path) -> std::io::Result<()> {
         let mut accounts = if path.exists() {
-            let file = File::open(path)
-                .unwrap_or_else(|_| panic!("Failed to open state file at path {path:#?}"));
-
-            let reader = BufReader::new(file);
-
+            let reader = BufReader::new(File::open(path)?);
             serde_json::from_reader::<_, Vec<SetStateAccount>>(reader).unwrap_or_default()
         } else {
             Vec::new()
@@ -100,13 +99,11 @@ impl SetStateAccount {
             .write(true)
             .create(true)
             .truncate(true)
-            .open(path)
-            .unwrap_or_else(|_| panic!("Failed to open or create state file at path {path:#?}"));
+            .open(path)?;
 
-        let writer = BufWriter::new(file);
-        serde_json::to_writer_pretty(writer, &accounts).unwrap_or_else(|_| {
-            panic!("Failed to write updated state accounts to file at path {path:#?}")
-        });
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut writer, &accounts)?;
+        writer.flush()
     }
 }
 
@@ -124,7 +121,7 @@ impl ChainSimulatorSetStateRequest {
 impl GatewayRequest for ChainSimulatorSetStateRequest {
     type Payload = Vec<SetStateAccount>;
     type DecodedJson = SetStateResponse;
-    type Result = String;
+    type Result = ();
 
     fn get_payload(&self) -> Option<&Self::Payload> {
         Some(&self.accounts)
@@ -138,10 +135,10 @@ impl GatewayRequest for ChainSimulatorSetStateRequest {
         SET_STATE_ENDPOINT.to_owned()
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.code.as_str() {
-            "successful" => Ok(decoded.code),
-            _ => Err(anyhow!("{}", decoded.error)),
+            "successful" => Ok(()),
+            _ => Err(GatewayError::rejected(decoded.code, decoded.error)),
         }
     }
 }

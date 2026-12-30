@@ -1,9 +1,6 @@
 #![allow(deprecated)]
 
-use std::process;
-
-use super::error_message::query_err_message;
-use crate::InteractorBase;
+use crate::{InteractorBase, InteractorError, InteractorResult};
 use multiversx_sc_scenario::{
     imports::ReturnCode,
     mandos_system::ScenarioRunner,
@@ -16,10 +13,14 @@ impl<GatewayProxy> InteractorBase<GatewayProxy>
 where
     GatewayProxy: GatewayAsyncService,
 {
-    pub async fn perform_sc_query(&mut self, step: &mut ScQueryStep) {
-        let hrp = self.network_config.address_hrp.clone();
+    /// Runs the VM query on the gateway and saves the response in the step.
+    ///
+    /// A query that runs and fails is saved as a response with an error status,
+    /// for the result handlers to process. The error is for when the gateway could not run it.
+    pub async fn perform_sc_query(&mut self, step: &mut ScQueryStep) -> InteractorResult<()> {
+        let hrp = self.network_config().address_hrp;
 
-        let sc_address = step.tx.to.to_address().to_bech32(&hrp);
+        let sc_address = step.tx.to.to_address().to_bech32(hrp);
         let req = VMQueryInput {
             sc_address,
             func_name: step.tx.function.clone(),
@@ -30,16 +31,22 @@ where
                 .map(|arg| hex::encode(&arg.value))
                 .collect(),
         };
-        let result = match self.proxy.request(VMQueryRequest(&req)).await {
-            Ok(r) => r,
-            Err(err) => {
-                query_err_message(&err);
-                process::exit(1);
-            }
-        };
+        let result = self
+            .proxy()
+            .request(VMQueryRequest(&req))
+            .await
+            .map_err(|err| {
+                InteractorError::gateway(
+                    format!("run the VM query {} on {}", req.func_name, req.sc_address),
+                    err,
+                )
+            })?;
 
         if result.data.is_ok() {
-            let raw_results = result.data.return_data_base64_decode();
+            let raw_results = result
+                .data
+                .return_data_base64_decode()
+                .map_err(InteractorError::Query)?;
             step.save_response(TxResponse::from_raw_results(raw_results));
         } else {
             log::error!(
@@ -58,5 +65,6 @@ where
 
         self.pre_runners.run_sc_query_step(step);
         self.post_runners.run_sc_query_step(step);
+        Ok(())
     }
 }

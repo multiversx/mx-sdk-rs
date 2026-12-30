@@ -15,28 +15,34 @@ const ROYALTIES: usize = 3000;
 const METADATA: &str = "tags:test,rust-interactor";
 
 impl MultisigInteract {
-    pub async fn issue_multisig_and_collection_full(&mut self) {
-        self.deploy().await;
-        self.feed_contract_egld().await;
-        self.issue_collection().await;
-        self.set_special_role().await;
+    pub async fn issue_multisig_and_collection_full(&mut self) -> InteractorResult<()> {
+        self.deploy().await?;
+        self.feed_contract_egld().await?;
+        self.issue_collection().await?;
+        self.set_special_role().await?;
         self.interactor.sleep(Duration::from_secs(15)).await;
-        self.create_items().await;
+        self.create_items().await?;
+
+        Ok(())
     }
 
-    pub async fn issue_multisig_and_collection_with_all_roles_full(&mut self) {
-        self.deploy().await;
-        self.feed_contract_egld().await;
-        self.issue_collection_with_all_roles().await;
+    pub async fn issue_multisig_and_collection_with_all_roles_full(
+        &mut self,
+    ) -> InteractorResult<()> {
+        self.deploy().await?;
+        self.feed_contract_egld().await?;
+        self.issue_collection_with_all_roles().await?;
         self.interactor.sleep(Duration::from_secs(15)).await;
-        self.create_items().await;
+        self.create_items().await?;
+
+        Ok(())
     }
 
-    pub async fn propose_issue_collection_with_all_roles(&mut self) -> usize {
+    pub async fn propose_issue_collection_with_all_roles(&mut self) -> InteractorResult<usize> {
         let action_id = self
             .interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("10,000,000"))
             .typed(multisig_proxy::MultisigProxy)
@@ -50,45 +56,47 @@ impl MultisigInteract {
                     .argument(&0u32),
             )
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("successfully proposed issue collection with roles all action `{action_id}`");
-        action_id
+        Ok(action_id)
     }
 
-    pub async fn issue_collection_with_all_roles(&mut self) {
+    pub async fn issue_collection_with_all_roles(&mut self) -> InteractorResult<()> {
         println!("proposing issue collection with all roles...");
-        let action_id = self.propose_issue_collection_with_all_roles().await;
+        let action_id = self.propose_issue_collection_with_all_roles().await?;
 
         println!("performing issue collection with all roles action `{action_id}`...");
 
-        self.sign_if_quorum_not_reached(action_id).await;
+        self.sign_if_quorum_not_reached(action_id).await?;
 
         let new_token_id = self
             .interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("80,000,000"))
             .typed(multisig_proxy::MultisigProxy)
             .perform_action_endpoint(action_id)
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
         self.collection_token_identifier = new_token_id.to_string();
 
         println!(
             "collection token identifier: {}",
             self.collection_token_identifier
         );
+
+        Ok(())
     }
 
-    pub async fn propose_issue_collection(&mut self) -> usize {
+    pub async fn propose_issue_collection(&mut self) -> InteractorResult<usize> {
         let action_id = self
             .interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("10,000,000"))
             .typed(multisig_proxy::MultisigProxy)
@@ -100,46 +108,48 @@ impl MultisigInteract {
                     .argument(&COLLECTION_TICKER),
             )
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("successfully proposed issue collection action `{action_id}`");
-        action_id
+        Ok(action_id)
     }
 
-    pub async fn issue_collection(&mut self) {
+    pub async fn issue_collection(&mut self) -> InteractorResult<()> {
         println!("proposing issue collection...");
-        let action_id = self.propose_issue_collection().await;
+        let action_id = self.propose_issue_collection().await?;
 
         println!("performing issue collection action `{action_id}`...");
 
-        self.sign_if_quorum_not_reached(action_id).await;
+        self.sign_if_quorum_not_reached(action_id).await?;
 
         let new_token_id = self
             .interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("80,000,000"))
             .typed(multisig_proxy::MultisigProxy)
             .perform_action_endpoint(action_id)
             .returns(ReturnsNewTokenIdentifier)
-            .run()
-            .await;
+            .try_run()
+            .await?;
         self.collection_token_identifier = new_token_id;
 
         println!(
             "collection token identifier: {}",
             self.collection_token_identifier
         );
+
+        Ok(())
     }
 
-    pub async fn propose_set_special_role(&mut self) -> usize {
+    pub async fn propose_set_special_role(&mut self) -> InteractorResult<usize> {
         let multisig_address = self.state.current_multisig_address();
         let action_id = self
             .interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("10,000,000"))
             .typed(multisig_proxy::MultisigProxy)
@@ -152,22 +162,24 @@ impl MultisigInteract {
                     .argument(&"ESDTRoleNFTCreate"),
             )
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("successfully proposed set special role with action `{action_id}`");
-        action_id
+        Ok(action_id)
     }
 
-    pub async fn set_special_role(&mut self) {
+    pub async fn set_special_role(&mut self) -> InteractorResult<()> {
         println!("proposing set special role...");
-        let action_id = self.propose_set_special_role().await;
+        let action_id = self.propose_set_special_role().await?;
 
         println!("performing set special role action `{action_id}`...");
-        self.perform_action(action_id, 80_000_000u64).await;
+        self.perform_action(action_id, 80_000_000u64).await?;
+
+        Ok(())
     }
 
-    pub async fn create_items(&mut self) {
+    pub async fn create_items(&mut self) -> InteractorResult<()> {
         println!("creating items...");
 
         let mut buffer = self.interactor.homogenous_call_buffer();
@@ -179,7 +191,7 @@ impl MultisigInteract {
             );
 
             buffer.push_tx(|tx| {
-                tx.from(&self.wallet_address)
+                tx.from(self.config.wallet.address())
                     .to(multisig_address)
                     .gas(10_000_000u64)
                     .typed(multisig_proxy::MultisigProxy)
@@ -199,11 +211,11 @@ impl MultisigInteract {
             });
         }
 
-        let action_ids = buffer.run().await;
+        let action_ids = buffer.try_run().await?.combine()?;
         for action_id in action_ids.iter() {
             println!("successfully proposed ESDTNFTCreate action `{action_id}`");
         }
 
-        self.perform_actions(action_ids, 30_000_000u64).await;
+        self.perform_actions(action_ids, 30_000_000u64).await
     }
 }

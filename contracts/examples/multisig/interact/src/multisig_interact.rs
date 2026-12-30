@@ -15,68 +15,64 @@ use multiversx_sc_snippets::imports::*;
 const INTERACTOR_SCENARIO_TRACE_PATH: &str = "multisig_interactor_trace.scen.json";
 
 #[tokio::main]
-async fn main() {
+async fn main() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut multisig_interact = MultisigInteract::init().await;
-    multisig_interact.register_wallets().await;
+    let mut multisig_interact = MultisigInteract::init().await?;
 
     let cli = multisig_interact_cli::InteractCli::parse();
     match &cli.command {
         Some(multisig_interact_cli::InteractCliCommand::Board) => {
-            multisig_interact.print_board().await;
+            multisig_interact.print_board().await
         }
-        Some(multisig_interact_cli::InteractCliCommand::Deploy) => {
-            multisig_interact.deploy().await;
-        }
+        Some(multisig_interact_cli::InteractCliCommand::Deploy) => multisig_interact.deploy().await,
         Some(multisig_interact_cli::InteractCliCommand::DnsRegister(args)) => {
-            multisig_interact.dns_register(&args.name).await;
+            multisig_interact.dns_register(&args.name).await
         }
         Some(multisig_interact_cli::InteractCliCommand::Feed) => {
-            multisig_interact.feed_contract_egld().await;
+            multisig_interact.feed_contract_egld().await
         }
         Some(multisig_interact_cli::InteractCliCommand::MultiDeploy(args)) => {
-            multisig_interact.multi_deploy(&args.count).await;
+            multisig_interact.multi_deploy(&args.count).await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftFullAllRoles) => {
             multisig_interact
                 .issue_multisig_and_collection_with_all_roles_full()
-                .await;
+                .await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftFull) => {
-            multisig_interact.issue_multisig_and_collection_full().await;
+            multisig_interact.issue_multisig_and_collection_full().await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftIssueAllRoles) => {
-            multisig_interact.issue_collection_with_all_roles().await;
+            multisig_interact.issue_collection_with_all_roles().await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftIssue) => {
-            multisig_interact.issue_collection().await;
+            multisig_interact.issue_collection().await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftItems) => {
-            multisig_interact.create_items().await;
+            multisig_interact.create_items().await
         }
         Some(multisig_interact_cli::InteractCliCommand::NftSpecial) => {
-            multisig_interact.set_special_role().await;
+            multisig_interact.set_special_role().await
         }
         Some(multisig_interact_cli::InteractCliCommand::Quorum) => {
-            multisig_interact.print_quorum().await;
+            multisig_interact.print_quorum().await
         }
         Some(multisig_interact_cli::InteractCliCommand::UnwrapEgld) => {
-            multisig_interact.unwrap_egld().await;
+            multisig_interact.unwrap_egld().await
         }
         Some(multisig_interact_cli::InteractCliCommand::WEgldSwapFull) => {
-            multisig_interact.wegld_swap_full().await;
+            multisig_interact.wegld_swap_full().await
         }
         Some(multisig_interact_cli::InteractCliCommand::WrapEgld) => {
-            multisig_interact.wrap_egld().await;
+            multisig_interact.wrap_egld().await
         }
-        None => {}
+        None => Ok(()),
     }
 }
 
 struct MultisigInteract {
     interactor: Interactor,
-    wallet_address: Bech32Address,
     collection_token_identifier: String,
     multisig_code: BytesValue,
     config: Config,
@@ -84,92 +80,81 @@ struct MultisigInteract {
 }
 
 impl MultisigInteract {
-    async fn init() -> Self {
-        let config = Config::load_config();
-        let mut interactor = Interactor::new(config.gateway_uri())
-            .await
-            .use_chain_simulator(config.use_chain_simulator())
-            .with_tracer(INTERACTOR_SCENARIO_TRACE_PATH)
-            .await;
-        interactor.set_current_dir_from_workspace("contracts/examples/multisig/interact");
-        let wallet_address = interactor.register_wallet(test_wallets::mike()).await;
+    async fn init() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let config: Config = interactor.load_config_toml().await?;
+        let interactor = interactor.with_tracer(INTERACTOR_SCENARIO_TRACE_PATH).await;
         let multisig_code = BytesValue::interpret_from(
-            "mxsc:../output/multisig.mxsc.json",
+            format!("mxsc:{}", config.general.contract_path),
             &InterpreterContext::default(),
         );
 
-        Self {
+        Ok(Self {
             interactor,
-            wallet_address: wallet_address.into(),
             collection_token_identifier: String::new(),
             multisig_code,
             config,
             state: State::load_state(),
-        }
+        })
     }
 
-    async fn register_wallets(&mut self) {
-        let carol = test_wallets::carol();
-        let dan = test_wallets::dan();
-        let eve = test_wallets::eve();
-
-        for wallet in &[carol, dan, eve] {
-            self.interactor.register_wallet(*wallet).await;
-        }
-    }
-
-    async fn set_state(&mut self) {
+    async fn set_state(&mut self) -> InteractorResult<()> {
         for board_member_address in self.board().iter() {
             println!(
                 "board member address: {}",
                 board_member_address.to_bech32(self.interactor.get_hrp())
             );
             self.interactor
-                .retrieve_account(&board_member_address.into())
-                .await;
+                .try_retrieve_account(&board_member_address.into())
+                .await?;
         }
 
-        self.wegld_swap_set_state().await;
+        self.wegld_swap_set_state().await?;
+
+        Ok(())
     }
 
-    async fn deploy(&mut self) {
-        self.set_state().await;
+    async fn deploy(&mut self) -> InteractorResult<()> {
+        self.set_state().await?;
 
         let board = self.board();
 
-        let quorum = self.config.quorum;
+        let quorum = self.config.general.quorum;
         let new_address = self
             .interactor
             .tx()
             .id("deploy multisig")
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .typed(multisig_proxy::MultisigProxy)
             .init(quorum, board)
             .code(&self.multisig_code)
+            .code_metadata(CodeMetadata::PAYABLE)
             .gas(NumExpr("100,000,000"))
             .returns(ReturnsNewBech32Address)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("new address: {new_address}");
 
         self.state.set_multisig_address(new_address);
+
+        Ok(())
     }
 
-    async fn multi_deploy(&mut self, count: &u8) {
+    async fn multi_deploy(&mut self, count: &u8) -> InteractorResult<()> {
         if *count == 0 {
             println!("count must be greater than 0");
-            return;
+            return Ok(());
         }
-        self.set_state().await;
+        self.set_state().await?;
         println!("deploying {count} contracts...");
 
         let board = self.board();
-        let quorum = Config::load_config().quorum;
+        let quorum = self.config.general.quorum;
         let mut buffer = self.interactor.homogenous_call_buffer();
         for _ in 0..*count {
             buffer.push_tx(|tx| {
-                tx.from(&self.wallet_address)
+                tx.from(self.config.wallet.address())
                     .typed(multisig_proxy::MultisigProxy)
                     .init(quorum, board.clone())
                     .code(&self.multisig_code)
@@ -178,73 +163,80 @@ impl MultisigInteract {
             });
         }
 
-        let results = buffer.run().await;
-        for new_address in results {
+        let new_addresses = buffer.try_run().await?.combine()?;
+        for new_address in new_addresses {
             println!("new address: {new_address}");
             self.state.set_multisig_address(new_address);
         }
+
+        Ok(())
     }
 
-    fn board(&mut self) -> MultiValueVec<Address> {
-        let carol = test_wallets::carol();
-        let dan = test_wallets::dan();
-        let eve = test_wallets::eve();
-
-        MultiValueVec::from([
-            self.wallet_address.to_address(),
-            carol.to_address(),
-            dan.to_address(),
-            eve.to_address(),
-        ])
+    fn board(&self) -> MultiValueVec<Address> {
+        MultiValueVec::from(
+            self.config
+                .board
+                .iter()
+                .map(|w| w.wallet().to_address())
+                .collect::<Vec<_>>(),
+        )
     }
 
-    async fn feed_contract_egld(&mut self) {
+    async fn feed_contract_egld(&mut self) -> InteractorResult<()> {
         self.interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
-            .egld(BigUint::from(50_000_000_000_000_000u64)) // 0,05 or 5 * 10^16
-            .run()
-            .await;
+            .egld(50_000_000_000_000_000u64) // 0,05 or 5 * 10^16
+            .gas(50_000)
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
-    async fn perform_action(&mut self, action_id: usize, gas_expr: u64) {
-        if !self.quorum_reached(action_id).await {
-            self.sign(&[action_id]).await
+    async fn perform_action(&mut self, action_id: usize, gas_expr: u64) -> InteractorResult<()> {
+        if !self.quorum_reached(action_id).await? {
+            self.sign(&[action_id]).await?;
         }
         println!("quorum reached for action `{action_id}`");
 
         self.interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(gas_expr)
             .typed(multisig_proxy::MultisigProxy)
             .perform_action_endpoint(action_id)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("successfully performed action `{action_id}`");
+
+        Ok(())
     }
 
-    async fn perform_actions(&mut self, action_ids: Vec<usize>, gas_expr: u64) {
+    async fn perform_actions(
+        &mut self,
+        action_ids: Vec<usize>,
+        gas_expr: u64,
+    ) -> InteractorResult<()> {
         let mut actions_no_quorum_reached = Vec::new();
         for &action_id in &action_ids {
-            if self.quorum_reached(action_id).await {
+            if self.quorum_reached(action_id).await? {
                 println!("quorum reached for action `{action_id}`");
             } else {
                 actions_no_quorum_reached.push(action_id)
             }
         }
 
-        self.sign(&actions_no_quorum_reached).await;
+        self.sign(&actions_no_quorum_reached).await?;
 
-        let from = &self.wallet_address;
         let mut buffer = self.interactor.homogenous_call_buffer();
         let multisig_address = self.state.current_multisig_address();
         for action_id in action_ids {
             buffer.push_tx(|tx| {
-                tx.from(from)
+                tx.from(self.config.wallet.address())
                     .to(multisig_address)
                     .gas(gas_expr)
                     .typed(multisig_proxy::MultisigProxy)
@@ -254,48 +246,46 @@ impl MultisigInteract {
             });
         }
 
-        let result = buffer.run().await;
-
-        for (action_id, address) in result {
+        let results = buffer.try_run().await?.combine()?;
+        for (action_id, address) in results {
             println!("successfully performed action `{action_id}`");
-            if address.is_some() {
-                println!(
-                    "new deployed address for action `{action_id}: {:#?}`",
-                    address.clone().into_option().unwrap()
-                )
+            if let Some(address) = address.into_option() {
+                println!("new deployed address for action `{action_id}`: {address:#?}");
             }
         }
+
+        Ok(())
     }
 
-    async fn quorum_reached(&mut self, action_id: usize) -> bool {
+    async fn quorum_reached(&mut self, action_id: usize) -> InteractorResult<bool> {
         self.interactor
             .query()
             .to(self.state.current_multisig_address())
             .typed(multisig_proxy::MultisigProxy)
             .quorum_reached(action_id)
             .returns(ReturnsResult)
-            .run()
+            .try_run()
             .await
     }
 
-    async fn signed(&mut self, signer: &Address, action_id: usize) -> bool {
+    async fn signed(&mut self, signer: &Address, action_id: usize) -> InteractorResult<bool> {
         self.interactor
             .query()
             .to(self.state.current_multisig_address())
             .typed(multisig_proxy::MultisigProxy)
             .signed(signer, action_id)
             .returns(ReturnsResult)
-            .run()
+            .try_run()
             .await
     }
 
-    async fn sign(&mut self, action_ids: &[usize]) {
+    async fn sign(&mut self, action_ids: &[usize]) -> InteractorResult<()> {
         println!("signing actions `{action_ids:?}`...");
 
         let mut pending_signers = Vec::<(Address, usize)>::new();
         for &action_id in action_ids {
             for signer in self.board().iter() {
-                if self.signed(signer, action_id).await {
+                if self.signed(signer, action_id).await? {
                     println!(
                         "{} - already signed action `{action_id}`",
                         signer.to_bech32(self.interactor.get_hrp())
@@ -318,34 +308,40 @@ impl MultisigInteract {
             });
         }
 
-        buffer.run().await;
+        buffer.try_run().await?.combine()?;
 
         println!("successfully performed sign action `{action_ids:?}`");
+
+        Ok(())
     }
 
-    async fn sign_if_quorum_not_reached(&mut self, action_id: usize) {
-        if !self.quorum_reached(action_id).await {
-            self.sign(&[action_id]).await;
+    async fn sign_if_quorum_not_reached(&mut self, action_id: usize) -> InteractorResult<()> {
+        if !self.quorum_reached(action_id).await? {
+            self.sign(&[action_id]).await?;
         }
         println!("quorum reached for action `{action_id}`");
+
+        Ok(())
     }
 
-    async fn dns_register(&mut self, name: &str) {
+    async fn dns_register(&mut self, name: &str) -> InteractorResult<()> {
         let dns_address = dns_address_for_name(name);
         self.interactor
             .tx()
-            .from(&self.wallet_address)
+            .from(self.config.wallet.address())
             .to(self.state.current_multisig_address())
             .gas(NumExpr("30,000,000"))
             .typed(multisig_proxy::MultisigProxy)
             .dns_register(dns_address, name)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("successfully registered dns");
+
+        Ok(())
     }
 
-    async fn print_quorum(&mut self) {
+    async fn print_quorum(&mut self) -> InteractorResult<()> {
         let quorum = self
             .interactor
             .query()
@@ -353,13 +349,15 @@ impl MultisigInteract {
             .typed(multisig_proxy::MultisigProxy)
             .quorum()
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("quorum: {}", quorum);
+
+        Ok(())
     }
 
-    async fn print_board(&mut self) {
+    async fn print_board(&mut self) -> InteractorResult<()> {
         let board = self
             .interactor
             .query()
@@ -367,9 +365,11 @@ impl MultisigInteract {
             .typed(multisig_proxy::MultisigProxy)
             .num_board_members()
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("board: {}", board);
+
+        Ok(())
     }
 }

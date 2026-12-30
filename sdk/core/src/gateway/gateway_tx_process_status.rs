@@ -1,7 +1,6 @@
 use crate::data::transaction::TransactionProcessStatus;
-use anyhow::anyhow;
 
-use super::{GatewayRequest, GatewayRequestType};
+use super::{GatewayError, GatewayRequest, GatewayRequestType};
 
 /// Retrieves a transaction's status from the network using process-status API.
 pub struct GetTxProcessStatus<'a> {
@@ -27,9 +26,9 @@ impl GatewayRequest for GetTxProcessStatus<'_> {
         format!("transaction/{}/process-status", self.hash)
     }
 
-    fn process_json(&self, decoded: Self::DecodedJson) -> anyhow::Result<Self::Result> {
+    fn process_json(&self, decoded: Self::DecodedJson) -> Result<Self::Result, GatewayError> {
         match decoded.data {
-            None => Err(anyhow!("{}", decoded.error)),
+            None => Err(GatewayError::rejected(decoded.code, decoded.error)),
             Some(b) => Ok((b.status, b.reason)),
         }
     }

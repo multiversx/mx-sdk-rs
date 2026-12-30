@@ -1,79 +1,73 @@
 mod governance_sc_interact_cli;
-mod governance_sc_interact_config;
 mod governance_sc_interact_state;
 
 use clap::Parser;
-pub use governance_sc_interact_config::Config;
-use governance_sc_interact_state::State;
+pub use governance_sc_interact_state::State;
 
-use multiversx_sc_snippets::{
-    imports::*,
-    sdk::{gateway::SetStateAccount, utils::base64_decode},
-};
+use multiversx_sc_snippets::{imports::*, sdk::gateway::SetStateAccount};
 
-pub async fn governance_sc_interact_cli() {
+pub async fn governance_sc_interact_cli() -> InteractorResult<()> {
     env_logger::init();
 
-    let mut interactor = GovernanceCallsInteract::new(Config::load_config()).await;
+    let mut interactor = GovernanceCallsInteract::from_config().await?;
 
     let cli = governance_sc_interact_cli::InteractCli::parse();
     match cli.command {
         Some(governance_sc_interact_cli::InteractCliCommand::Propose(args)) => {
             interactor
                 .proposal(
-                    &Bech32Address::from_bech32_string(args.from).to_address(),
+                    &parse_address(args.from)?.to_address(),
                     &args.commit_hash,
                     args.start_vote_epoch,
                     args.end_vote_epoch,
                 )
-                .await;
+                .await
         }
         Some(governance_sc_interact_cli::InteractCliCommand::ViewConfig) => {
-            interactor.view_config().await;
+            interactor.view_config().await?;
+            Ok(())
         }
         Some(governance_sc_interact_cli::InteractCliCommand::ViewProposal(args)) => {
-            interactor.view_proposal(args.nonce).await;
+            interactor.view_proposal(args.nonce).await
         }
         Some(governance_sc_interact_cli::InteractCliCommand::Vote(args)) => {
             interactor
-                .vote(
-                    &Bech32Address::from_bech32_string(args.from),
-                    args.nonce,
-                    &args.vote,
-                )
-                .await;
+                .vote(&parse_address(args.from)?, args.nonce, &args.vote)
+                .await
         }
         Some(governance_sc_interact_cli::InteractCliCommand::DelegateVote(args)) => {
             interactor
                 .delegate_vote(
-                    &Bech32Address::from_bech32_string(args.from),
+                    &parse_address(args.from)?,
                     args.nonce,
                     &args.vote,
-                    &Bech32Address::from_bech32_string(args.voter),
+                    &parse_address(args.voter)?,
                     args.stake,
-                    args.error.as_deref(),
                 )
-                .await;
+                .await
         }
         Some(governance_sc_interact_cli::InteractCliCommand::Stake(args)) => {
-            let bls_key = BLSKey::from_vec(args.bls_key.into_bytes());
-            let bls_signature = BLSSignature::from_vec(args.bls_signature.into_bytes());
-            let bls_keys_signatures = vec![(
-                bls_key.expect("not BLSKey format"),
-                bls_signature.expect("not BLSSignature format"),
-            )];
+            let bls_key = BLSKey::parse_hex(&args.bls_key)
+                .ok_or_else(|| InteractorError::setup("invalid BLS key, expected hex"))?;
+            let bls_signature = BLSSignature::parse_hex(&args.bls_signature)
+                .ok_or_else(|| InteractorError::setup("invalid BLS signature, expected hex"))?;
 
             interactor
                 .stake(
-                    Bech32Address::from_bech32_string(args.from),
-                    args.maximum_staked_nodes,
-                    bls_keys_signatures,
+                    parse_address(args.from)?,
+                    vec![(bls_key, bls_signature)],
                     args.amount,
                 )
-                .await;
+                .await
         }
-        None => {}
+        None => Ok(()),
     }
+}
+
+/// Parses a bech32 address given on the command line.
+fn parse_address(address: String) -> InteractorResult<Bech32Address> {
+    Bech32Address::try_from_bech32_string(address.clone())
+        .map_err(|err| InteractorError::setup(format!("invalid address {address}: {err}")))
 }
 
 pub struct GovernanceCallsInteract {
@@ -82,44 +76,55 @@ pub struct GovernanceCallsInteract {
     pub user1: Bech32Address,
     pub user2: Bech32Address,
     pub delegator: Bech32Address,
-    pub state: State,
+    pub state: AutoSave<State>,
 }
 
 impl GovernanceCallsInteract {
-    pub async fn new(config: Config) -> Self {
-        let mut interactor = Interactor::new(config.gateway_uri())
-            .await
-            .use_chain_simulator(config.is_chain_simulator());
+    /// Connects as configured in the crate's `config.toml`, and loads its `state.toml`.
+    pub async fn from_config() -> InteractorResult<Self> {
+        let mut interactor = Interactor::empty().with_current_dir(env!("CARGO_MANIFEST_DIR"));
+        let _: ConnectionConfig = interactor.load_config_toml().await?;
+        Self::with_interactor(interactor).await
+    }
 
-        interactor.set_current_dir_from_workspace("tools/interactor-governance-func-calls");
-        let owner = interactor.register_wallet(test_wallets::eve()).await;
-        let user1 = interactor.register_wallet(test_wallets::mike()).await;
-        let user2 = interactor.register_wallet(test_wallets::judy()).await;
-        let delegator = interactor.register_wallet(test_wallets::heidi()).await;
+    /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`].
+    pub async fn new(config: &ConnectionConfig) -> InteractorResult<Self> {
+        let interactor = Interactor::empty()
+            .with_current_dir(env!("CARGO_MANIFEST_DIR"))
+            .with_config(config)
+            .await?;
+        Self::with_interactor(interactor).await
+    }
 
-        // generate blocks until ESDTSystemSCAddress is enabled
-        interactor.generate_blocks_until_all_activations().await;
+    /// Registers the test wallets on a connected interactor, and loads the state.
+    async fn with_interactor(mut interactor: Interactor) -> InteractorResult<Self> {
+        let owner = interactor.try_register_wallet(test_wallets::eve()).await?;
+        let user1 = interactor.try_register_wallet(test_wallets::mike()).await?;
+        let user2 = interactor.try_register_wallet(test_wallets::judy()).await?;
+        let delegator = interactor
+            .try_register_wallet(test_wallets::heidi())
+            .await?;
+        let state = interactor.load_state::<State>()?;
 
-        Self {
+        Ok(Self {
             interactor,
             owner: owner.into(),
             user1: user1.into(),
             user2: user2.into(),
             delegator: delegator.into(),
-            state: State::load_state(),
-        }
+            state,
+        })
     }
 
-    pub async fn set_state(&mut self, address: &Address) {
-        let mut account = self.interactor.get_account(address).await;
+    pub async fn set_state(&mut self, address: &Address) -> InteractorResult<()> {
+        let mut account = self.interactor.try_get_account(address).await?;
         account.balance = "100000000000000000000000".to_owned();
         let set_state_account = SetStateAccount::from(account);
-        let vec_state = vec![set_state_account];
-
-        let _set_state_response = self.interactor.set_state(vec_state).await;
+        self.interactor.set_state(vec![set_state_account]).await?;
+        Ok(())
     }
 
-    pub async fn view_config(&mut self) {
+    pub async fn view_config(&mut self) -> InteractorResult<GovernanceConfigResult> {
         let result = self
             .interactor
             .query()
@@ -127,22 +132,32 @@ impl GovernanceCallsInteract {
             .typed(GovernanceSCProxy)
             .view_config()
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("view config: {:#?}", result);
+        Ok(result)
     }
 
     pub async fn proposal(
         &mut self,
         sender: &Address,
         commit_hash: &str,
-        start_vote_epoch: usize,
-        end_vote_epoch: usize,
-    ) {
+        start_vote_epoch: u64,
+        end_vote_epoch: u64,
+    ) -> InteractorResult<()> {
         println!(
             "proposing hash: {commit_hash}, start epoch: {start_vote_epoch}, end epoch: {end_vote_epoch}"
         );
+
+        let proposal_fee = self.view_config().await?.proposal_fee;
+        let proposal_fee: u128 = proposal_fee.parse().map_err(|err| {
+            InteractorError::InvalidResponse(InvalidResponse::new(
+                "proposal fee",
+                &proposal_fee,
+                err,
+            ))
+        })?;
 
         let logs = self
             .interactor
@@ -150,21 +165,23 @@ impl GovernanceCallsInteract {
             .from(sender)
             .to(GovernanceSystemSCAddress)
             .typed(GovernanceSCProxy)
-            .proposal(commit_hash, start_vote_epoch, end_vote_epoch)
+            .proposal(commit_hash, start_vote_epoch, end_vote_epoch, proposal_fee)
             .gas(60_000_000u64)
             .returns(ReturnsLogs)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         for log in logs {
             if log.endpoint == "proposal" && log.topics.len() >= 4 {
-                let nonce = base64_decode(&log.topics[0]);
+                let nonce = &log.topics[0];
                 println!("proposal nonce: {:?}", nonce);
             }
         }
+
+        Ok(())
     }
 
-    pub async fn view_proposal(&mut self, nonce: u64) {
+    pub async fn view_proposal(&mut self, nonce: u64) -> InteractorResult<()> {
         let result = self
             .interactor
             .query()
@@ -172,8 +189,8 @@ impl GovernanceCallsInteract {
             .typed(GovernanceSCProxy)
             .view_proposal(nonce)
             .returns(ReturnsResult)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!(
             r#"view proposal with nonce {nonce}:
@@ -196,17 +213,24 @@ impl GovernanceCallsInteract {
             Bech32Address::from(result.issuer_address).to_bech32_expr(),
             result.start_vote_epoch,
             result.end_vote_epoch,
-            result.quorum_stake,
-            result.yes,
-            result.no,
-            result.veto,
-            result.abstain,
+            result.quorum_stake.to_display(),
+            result.yes.to_display(),
+            result.no.to_display(),
+            result.veto.to_display(),
+            result.abstain.to_display(),
             result.closed,
             result.passed
         );
+
+        Ok(())
     }
 
-    pub async fn vote(&mut self, sender: &Bech32Address, nonce: usize, vote_type: &str) {
+    pub async fn vote(
+        &mut self,
+        sender: &Bech32Address,
+        nonce: u64,
+        vote_type: &str,
+    ) -> InteractorResult<()> {
         self.interactor
             .tx()
             .from(sender)
@@ -214,10 +238,14 @@ impl GovernanceCallsInteract {
             .typed(GovernanceSCProxy)
             .vote(nonce, vote_type)
             .gas(60_000_000u64)
-            .run()
-            .await;
+            .try_run()
+            .await?;
+
+        Ok(())
     }
 
+    /// Delegates a vote. A failed transaction is returned as
+    /// [`DispatchError::TxFailed`], wrapped in [`InteractorError::Dispatch`].
     pub async fn delegate_vote(
         &mut self,
         sender: &Bech32Address,
@@ -225,39 +253,27 @@ impl GovernanceCallsInteract {
         vote: &str,
         voter: &Bech32Address,
         stake: u64,
-        err_message: Option<&str>,
-    ) {
-        let response = self
-            .interactor
+    ) -> InteractorResult<()> {
+        self.interactor
             .tx()
             .from(sender)
             .to(GovernanceSystemSCAddress)
             .typed(GovernanceSCProxy)
             .delegate_vote(nonce, vote, voter, stake)
             .gas(60_000_000u64)
-            .returns(ReturnsHandledOrError::new())
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
-        match response {
-            Ok(_) => println!("Delegate vote successfully done!"),
-            Err(err) => {
-                if let Some(expected_msg) = err_message {
-                    assert_eq!(expected_msg, err.message.to_string());
-                } else {
-                    panic!("Unexpected error: {}", err);
-                }
-            }
-        };
+        println!("Delegate vote successfully done!");
+        Ok(())
     }
 
     pub async fn stake(
         &mut self,
         sender: Bech32Address,
-        maximum_staked_nodes: usize,
         bls_keys_signatures: Vec<(BLSKey, BLSSignature)>,
         amount: u128,
-    ) {
+    ) -> InteractorResult<()> {
         let managed_bls_keys_signatures = MultiValueVec::from(
             bls_keys_signatures
                 .into_iter()
@@ -272,15 +288,13 @@ impl GovernanceCallsInteract {
             .from(sender)
             .to(ValidatorSystemSCAddress)
             .typed(ValidatorSCProxy)
-            .stake(
-                maximum_staked_nodes,
-                managed_bls_keys_signatures,
-                total_amount,
-            )
+            .stake(managed_bls_keys_signatures, total_amount)
             .gas(60_000_000u64)
-            .run()
-            .await;
+            .try_run()
+            .await?;
 
         println!("Stake successfully done!");
+
+        Ok(())
     }
 }

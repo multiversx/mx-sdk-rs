@@ -2,7 +2,7 @@ use crate::sdk::data::transaction::Transaction;
 use multiversx_sc_scenario::{
     mandos_system::ScenarioRunner,
     scenario::tx_to_step::StepWithResponse,
-    scenario_model::{AddressValue, ScCallStep, ScDeployStep, TxResponse},
+    scenario_model::{AddressValue, ScCallStep, ScDeployStep, TxExpect, TxResponse},
 };
 use multiversx_sdk::gateway::GatewayAsyncService;
 
@@ -30,6 +30,14 @@ impl InteractorStepRef<'_> {
         match self {
             InteractorStepRef::ScCall(sc_call) => &sc_call.tx.from,
             InteractorStepRef::ScDeploy(sc_deploy) => &sc_deploy.tx.from,
+        }
+    }
+
+    /// The expected outcome of the transaction, if the step has one.
+    pub fn expect(&self) -> Option<&TxExpect> {
+        match self {
+            InteractorStepRef::ScCall(sc_call) => sc_call.expect.as_ref(),
+            InteractorStepRef::ScDeploy(sc_deploy) => sc_deploy.expect.as_ref(),
         }
     }
 
