@@ -16,10 +16,10 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
         .set_state(&governance_interactor.owner.to_address())
         .await?;
     governance_interactor
-        .set_state(&governance_interactor.user1.to_address())
+        .set_state(&test_wallets::mike().to_address())
         .await?;
     governance_interactor
-        .set_state(&governance_interactor.delegator.to_address())
+        .set_state(&test_wallets::heidi().to_address())
         .await?;
 
     let _ = governance_interactor
@@ -81,7 +81,7 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     governance_interactor
         .stake(
-            governance_interactor.user1.clone(),
+            test_wallets::mike().to_bech32(),
             vec![(validator_2.public_key, BLSSignature::dummy("signed2"))],
             40_000_000_000_000_000_000_000u128,
         )
@@ -108,10 +108,10 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     let err = governance_interactor
         .delegate_vote(
-            &governance_interactor.delegator.clone(),
+            &test_wallets::heidi().to_bech32(),
             1,
             "yes",
-            &governance_interactor.user2.clone(),
+            &test_wallets::judy().to_bech32(),
             40000,
         )
         .await

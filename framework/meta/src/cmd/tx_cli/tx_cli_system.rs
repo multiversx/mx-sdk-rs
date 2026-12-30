@@ -17,5 +17,11 @@ pub async fn tx_system(args: &SystemCliArgs) -> InteractorResult<()> {
         SystemCliAction::Delegation(delegation_args) => {
             delegation_sc_interact::tx_system_delegation(delegation_args).await
         }
+        SystemCliAction::Governance(governance_args) => {
+            governance_sc_interact::tx_system_governance(governance_args).await
+        }
+        SystemCliAction::Validator(validator_args) => {
+            governance_sc_interact::tx_system_validator(validator_args).await
+        }
     }
 }

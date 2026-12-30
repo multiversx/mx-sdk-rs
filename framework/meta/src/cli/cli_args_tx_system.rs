@@ -3,6 +3,7 @@ use clap::{Args, Subcommand};
 use super::cli_args_tx::{GatewayArgs, RelayerArgs, SenderArgs, TxArgs};
 use super::cli_args_tx_system_delegation::{DelegationCliArgs, DelegationManagerCliArgs};
 use super::cli_args_tx_system_esdt::EsdtCliArgs;
+use super::cli_args_tx_system_governance::{GovernanceCliArgs, ValidatorCliArgs};
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
 pub struct SystemCliArgs {
@@ -24,6 +25,14 @@ pub enum SystemCliAction {
 
     #[command(about = "Interacts with a delegation contract (staking provider).")]
     Delegation(DelegationCliArgs),
+
+    #[command(
+        about = "Submits and votes on governance proposals (governance system smart contract)."
+    )]
+    Governance(GovernanceCliArgs),
+
+    #[command(about = "Stakes validator nodes (validator system smart contract).")]
+    Validator(ValidatorCliArgs),
 }
 
 /// Arguments shared by all system SC transactions: connection, sender, relayer, transaction settings.
