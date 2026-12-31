@@ -143,6 +143,16 @@ fn parse_bls_key(public_key: &str) -> InteractorResult<BLSKey> {
 /// The unjail price per node in the default chain config (2.5 EGLD).
 const UNJAIL_PRICE_PER_NODE: u128 = 2_500_000_000_000_000_000;
 
+/// Default gas limit of a node operation: base cost (as in mxpy) ...
+const NODE_OPS_BASE_GAS: u64 = 1_000_000;
+
+/// ... plus this, per node (as in mxpy) ...
+const NODE_OPS_GAS_PER_NODE: u64 = 6_000_000;
+
+/// ... plus this, for the node operations that call the validator system SC:
+/// stake, unstake, unbond, restake (as in mxpy).
+const NODE_OPS_VALIDATOR_SC_EXTRA_GAS: u64 = 5_000_000;
+
 pub struct DelegationInteractor {
     pub interactor: Interactor,
     /// The sender of the owner transactions, and in the CLI also of the delegator ones.
@@ -420,10 +430,11 @@ impl DelegationInteractor {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(
-                self.gas_limit
-                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
-            )
+            .gas(self.gas_limit.unwrap_or(
+                NODE_OPS_BASE_GAS
+                    + NODE_OPS_VALIDATOR_SC_EXTRA_GAS
+                    + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64,
+            ))
             .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .stake_nodes(MultiValueVec::from(bls_keys))
@@ -491,10 +502,11 @@ impl DelegationInteractor {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(
-                self.gas_limit
-                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
-            )
+            .gas(self.gas_limit.unwrap_or(
+                NODE_OPS_BASE_GAS
+                    + NODE_OPS_VALIDATOR_SC_EXTRA_GAS
+                    + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64,
+            ))
             .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .unstake_nodes(MultiValueVec::from(bls_keys))
@@ -507,13 +519,19 @@ impl DelegationInteractor {
     }
 
     pub async fn restake_unstaked_nodes(&mut self, bls_keys: Vec<BLSKey>) -> InteractorResult<()> {
+        let gas_limit = self.gas_limit.unwrap_or(
+            NODE_OPS_BASE_GAS
+                + NODE_OPS_VALIDATOR_SC_EXTRA_GAS
+                + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64,
+        );
+
         self.interactor
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .restake_unstaked_nodes(MultiValueVec::from(bls_keys))
-            .gas(self.gas_limit.unwrap_or(30_000_000u64))
+            .gas(gas_limit)
             .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
@@ -528,10 +546,11 @@ impl DelegationInteractor {
             .tx()
             .from(&self.owner)
             .to(self.state.current_delegation_address()?)
-            .gas(
-                self.gas_limit
-                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
-            )
+            .gas(self.gas_limit.unwrap_or(
+                NODE_OPS_BASE_GAS
+                    + NODE_OPS_VALIDATOR_SC_EXTRA_GAS
+                    + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64,
+            ))
             .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
             .unbond_nodes(MultiValueVec::from(bls_keys))
@@ -550,7 +569,7 @@ impl DelegationInteractor {
             .to(self.state.current_delegation_address()?)
             .gas(
                 self.gas_limit
-                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+                    .unwrap_or(NODE_OPS_BASE_GAS + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64),
             )
             .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
@@ -570,7 +589,7 @@ impl DelegationInteractor {
             .to(self.state.current_delegation_address()?)
             .gas(
                 self.gas_limit
-                    .unwrap_or(1000000u64 + bls_keys.len() as u64 * 6000000u64),
+                    .unwrap_or(NODE_OPS_BASE_GAS + NODE_OPS_GAS_PER_NODE * bls_keys.len() as u64),
             )
             .opt_relayer(self.relayer.clone())
             .typed(DelegationSCProxy)
