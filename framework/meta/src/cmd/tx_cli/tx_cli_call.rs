@@ -1,4 +1,6 @@
-use multiversx_sc_snippets::imports::{InteractorResult, InteractorRunAsync, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{
+    GasLimitOrSimulate, InteractorResult, InteractorRunAsync, ReturnsRawResult,
+};
 
 use super::parse_payments::parse_all_payment_args;
 use super::tx_cli_common::{
@@ -26,7 +28,7 @@ pub async fn tx_call(args: &CallArgs) -> InteractorResult<()> {
         .tx()
         .from(&sender_bech32)
         .to(&contract)
-        .gas(args.tx.gas_limit)
+        .gas(GasLimitOrSimulate::from(args.tx.gas_limit))
         .payment(payments)
         .raw_call(args.function.as_str())
         .arguments_raw(arg_buffer)

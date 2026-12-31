@@ -1,5 +1,8 @@
 use multiversx_sc::chain_core::std::new_address::compute_new_address_bech32;
-use multiversx_sc_snippets::imports::{InteractorIntoSdkTransaction, InteractorResult};
+use multiversx_sc_snippets::{
+    TxKind,
+    imports::{InteractorIntoSdkTransaction, InteractorResult},
+};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
@@ -28,7 +31,7 @@ pub async fn tx_deploy(args: &DeployArgs) -> InteractorResult<()> {
     let tx_builder = interactor
         .tx()
         .from(&sender_address)
-        .gas(args.tx.gas_limit)
+        .gas(args.tx.gas_limit.unwrap_or_default())
         .egld(args.payment.value)
         .raw_deploy()
         .code(code)
@@ -38,6 +41,11 @@ pub async fn tx_deploy(args: &DeployArgs) -> InteractorResult<()> {
 
     let mut tx = tx_builder.into_sdk_transaction();
     interactor.set_tx_nonce(&mut tx).await?;
+    if args.tx.gas_limit.is_none() {
+        interactor
+            .sign_with_simulated_gas(&mut tx, TxKind::ScDeploy)
+            .await?;
+    }
 
     let contract_address = compute_new_address_bech32(&tx.sender, tx.nonce);
 

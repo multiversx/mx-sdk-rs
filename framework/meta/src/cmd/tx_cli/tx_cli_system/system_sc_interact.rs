@@ -17,6 +17,13 @@ use crate::cmd::tx_cli::tx_cli_common::{
 /// Gas limit used by [`SysFuncCallsInteract::new`].
 const TEST_GAS_LIMIT: u64 = 100_000_000;
 
+/// Default gas limit of a call to the ESDT system SC (as in mxpy).
+const ESDT_SC_GAS_LIMIT: u64 = 60_000_000;
+
+/// Default gas limit of a builtin function call (mint, burn, NFT create and update).
+/// Large attributes or URIs may need more: pass `--gas-limit`.
+const BUILTIN_FUNCTION_GAS_LIMIT: u64 = 10_000_000;
+
 #[derive(TopEncode, Clone, Debug, PartialEq, Eq)]
 pub struct NftDummyAttributes {
     pub creation_epoch: u64,
@@ -246,7 +253,8 @@ pub struct SysFuncCallsInteract {
     pub interactor: Interactor,
     /// The sender of all transactions, except [`Self::modify_creator`].
     pub wallet_address: Bech32Address,
-    pub gas_limit: u64,
+    /// Overrides the default gas limit of each operation.
+    pub gas_limit: Option<u64>,
     /// Pays the gas, if set (relayed v3).
     pub relayer: Option<Bech32Address>,
 }
@@ -268,7 +276,7 @@ impl SysFuncCallsInteract {
         Ok(Self {
             interactor,
             wallet_address: wallet_address.into(),
-            gas_limit: TEST_GAS_LIMIT,
+            gas_limit: Some(TEST_GAS_LIMIT),
             relayer: None,
         })
     }
@@ -327,7 +335,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .issue_fungible(
@@ -369,7 +377,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .issue_non_fungible(
@@ -408,7 +416,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .issue_semi_fungible(
@@ -449,7 +457,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .issue_dynamic(
@@ -485,7 +493,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .issue_and_set_all_roles(
@@ -520,7 +528,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .set_special_roles(
@@ -551,7 +559,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .get_special_roles(EsdtTokenIdentifier::from(token_id))
@@ -571,7 +579,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .change_to_dynamic(EsdtTokenIdentifier::from(token_id))
@@ -588,7 +596,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .update_token(EsdtTokenIdentifier::from(token_id))
@@ -612,7 +620,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_nft_create(
@@ -647,7 +655,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .register_meta_esdt(
@@ -685,7 +693,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .change_sft_to_meta_esdt(token_id, num_decimals)
@@ -707,7 +715,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_local_mint(token_id, nonce, amount)
@@ -729,7 +737,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_local_burn(token_id, nonce, amount)
@@ -746,7 +754,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .pause(token_id)
@@ -763,7 +771,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .unpause(token_id)
@@ -784,7 +792,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .freeze(token_id, address)
@@ -805,7 +813,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .unfreeze(token_id, address)
@@ -827,7 +835,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .freeze_nft(token_id, nonce, address)
@@ -849,7 +857,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .unfreeze_nft(token_id, nonce, address)
@@ -870,7 +878,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .wipe(token_id, address)
@@ -892,7 +900,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .wipe_nft(token_id, nonce, address)
@@ -924,7 +932,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_nft_create(token_id, amount, name, royalties, hash, attributes, &uris)
@@ -945,7 +953,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .unset_special_roles(address, token_id, roles.into_iter())
@@ -966,7 +974,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .transfer_ownership(token_id, new_owner)
@@ -988,7 +996,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .transfer_nft_create_role(token_id, old_owner, new_owner)
@@ -1005,7 +1013,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(ESDTSystemSCAddress)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(ESDT_SC_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(ESDTSystemSCProxy)
             .control_changes(
@@ -1040,7 +1048,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_modify_royalties(token_id, nonce, new_royalty)
@@ -1067,7 +1075,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_nft_set_new_uris(token_id, nonce, &uris)
@@ -1116,7 +1124,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(new_creator)
             .to(new_creator)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_nft_modify_creator(token_id, nonce)
@@ -1148,7 +1156,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_metadata_recreate(token_id, nonce, name, royalties, hash, new_attributes, uris)
@@ -1180,7 +1188,7 @@ impl SysFuncCallsInteract {
             .tx()
             .from(&self.wallet_address)
             .to(&self.wallet_address)
-            .gas(self.gas_limit)
+            .gas(self.gas_limit.unwrap_or(BUILTIN_FUNCTION_GAS_LIMIT))
             .opt_relayer(self.relayer.clone())
             .typed(UserBuiltinProxy)
             .esdt_metadata_update(token_id, nonce, name, royalties, hash, new_attributes, uris)

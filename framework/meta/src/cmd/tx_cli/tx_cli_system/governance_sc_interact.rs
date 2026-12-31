@@ -147,7 +147,7 @@ impl GovernanceCallsInteract {
                 Ok(Self {
                     interactor,
                     owner,
-                    gas_limit: Some(common.tx.gas_limit),
+                    gas_limit: common.tx.gas_limit,
                     relayer,
                 })
             }

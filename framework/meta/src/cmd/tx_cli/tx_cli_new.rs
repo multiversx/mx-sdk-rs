@@ -2,8 +2,9 @@ use std::fs;
 
 use anyhow::{Context, Result};
 use multiversx_chain_core::std::base64_encode;
-use multiversx_sc_snippets::imports::{
-    InteractorError, InteractorIntoSdkTransaction, InteractorResult,
+use multiversx_sc_snippets::{
+    TxKind,
+    imports::{InteractorError, InteractorIntoSdkTransaction, InteractorResult},
 };
 
 use crate::cli::cli_args_tx::NewArgs;
@@ -30,7 +31,7 @@ pub async fn tx_new(args: &NewArgs) -> InteractorResult<()> {
         .tx()
         .from(&sender_address)
         .to(&receiver)
-        .gas(args.tx.gas_limit)
+        .gas(args.tx.gas_limit.unwrap_or_default())
         .payment(payments)
         .opt_relayer(relayer_address_opt)
         .into_sdk_transaction();
@@ -41,6 +42,11 @@ pub async fn tx_new(args: &NewArgs) -> InteractorResult<()> {
         tx.data = Some(base64_encode(&data_raw));
     }
     interactor.set_tx_nonce(&mut tx).await?;
+    if args.tx.gas_limit.is_none() {
+        interactor
+            .sign_with_simulated_gas(&mut tx, TxKind::Other)
+            .await?;
+    }
 
     interactor.sign_and_dispatch(tx).await?;
     Ok(())

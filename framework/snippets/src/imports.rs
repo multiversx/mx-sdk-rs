@@ -1,10 +1,11 @@
 pub use crate::multiversx_sc_scenario::imports::*;
 
 pub use crate::{
-    BatchError, ChainSimulatorOutcome, DispatchError, FileError, InteractorBase, InteractorError,
-    InteractorIntoSdkTransaction, InteractorPrepareAsync, InteractorResult, InteractorRunAsync,
-    InteractorSimulateGasAsync, InvalidResponse, SigningError, SimulateGas, StepBuffer,
-    TxBatchResults, Validator, WalletError, dns_address_for_name,
+    BatchError, ChainSimulatorOutcome, DispatchError, FileError, GasLimitOrSimulate,
+    InteractorBase, InteractorError, InteractorIntoSdkTransaction, InteractorPrepareAsync,
+    InteractorResult, InteractorRunAsync, InteractorSimulateGasAsync, InvalidResponse,
+    SigningError, SimulateGas, StepBuffer, TxBatchResults, Validator, WalletError,
+    dns_address_for_name,
 };
 
 pub use crate::config::*;
