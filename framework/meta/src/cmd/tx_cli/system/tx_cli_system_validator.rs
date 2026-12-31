@@ -1,5 +1,6 @@
 use multiversx_sc_snippets::imports::*;
 
+use super::validator_keys::bls_keys_signatures;
 use crate::cli::{
     cli_args_tx_system::SystemCommandArgs,
     cli_args_tx_system_validator::{ValidatorCliAction, ValidatorCliArgs},
@@ -15,13 +16,14 @@ pub async fn tx_system_validator(args: &ValidatorCliArgs) -> InteractorResult<()
 
     match &args.command {
         ValidatorCliAction::Stake(args) => {
-            let bls_key = BLSKey::parse_hex(&args.bls_key).ok_or_else(|| {
-                InteractorError::setup(format!("invalid BLS key {}, expected hex", args.bls_key))
-            })?;
-            let bls_signature = BLSSignature::parse_hex(&args.bls_signature)
-                .ok_or_else(|| InteractorError::setup("invalid BLS signature, expected hex"))?;
+            let bls_keys_signatures = bls_keys_signatures(
+                args.bls_key.as_deref(),
+                args.bls_signature.as_deref(),
+                args.validators_pem.as_deref(),
+                &sender.to_address(),
+            )?;
             interact
-                .stake(sender, vec![(bls_key, bls_signature)], args.amount)
+                .stake(sender, bls_keys_signatures, args.amount)
                 .await
         }
     }

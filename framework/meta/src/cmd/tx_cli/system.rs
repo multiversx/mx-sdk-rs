@@ -5,6 +5,7 @@ pub mod tx_cli_system_delegation;
 pub mod tx_cli_system_esdt;
 pub mod tx_cli_system_governance;
 pub mod tx_cli_system_validator;
+mod validator_keys;
 
 use multiversx_sc_snippets::imports::InteractorResult;
 

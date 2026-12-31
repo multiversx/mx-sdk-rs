@@ -1,4 +1,6 @@
-use clap::{ArgAction, Args, Subcommand};
+use std::path::PathBuf;
+
+use clap::{ArgAction, ArgGroup, Args, Subcommand};
 
 use super::cli_args_tx::GatewayArgs;
 use super::cli_args_tx_system::{SystemCommandArgs, SystemTxCommonArgs};
@@ -57,7 +59,10 @@ pub enum DelegationCliAction {
         about = "Modify the total delegation cap of the delegation contract"
     )]
     ModifyTotalDelegationCap(ModifyTotalDelegationCapArgs),
-    #[command(name = "add-node", about = "Add a new node to the delegation contract")]
+    #[command(
+        name = "add-node",
+        about = "Add nodes to the delegation contract: one key and signature, or all keys of a validators PEM"
+    )]
     AddNode(AddNodeArgs),
     #[command(name = "stake-node", about = "Stake a node in the delegation contract")]
     StakeNode(NodeArgs),
@@ -233,14 +238,20 @@ pub struct ModifyTotalDelegationCapArgs {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
+#[command(group(ArgGroup::new("node_keys").required(true).args(["public_key", "validators_pem"])))]
 pub struct AddNodeArgs {
     /// Public BLS key of the node in hex format
-    #[arg(long = "public-key")]
-    pub public_key: String,
+    #[arg(long = "public-key", requires = "verified_message")]
+    pub public_key: Option<String>,
 
     /// Verified message: the delegation contract address, signed with the secret BLS key of the node (hex)
-    #[arg(long = "verified-message")]
-    pub verified_message: String,
+    #[arg(long = "verified-message", requires = "public_key")]
+    pub verified_message: Option<String>,
+
+    /// Validators PEM file: adds all its keys, each signing the delegation contract address.
+    /// Needs sc-meta built with the `bls` feature.
+    #[arg(long = "validators-pem")]
+    pub validators_pem: Option<PathBuf>,
 
     #[command(flatten)]
     pub common: SystemTxCommonArgs,

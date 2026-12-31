@@ -4,6 +4,7 @@ pub use super::delegation_state::DelegationState;
 
 use multiversx_sc_snippets::{hex, imports::*, sdk::gateway::SetStateAccount};
 
+use super::validator_keys::bls_keys_signatures;
 use crate::cli::{
     cli_args_tx_system::SystemCommandArgs,
     cli_args_tx_system_delegation::{
@@ -45,7 +46,8 @@ pub async fn tx_system_delegation_manager(args: &DelegationManagerCliArgs) -> In
 /// The delegator commands (delegate, claim, ...) are also sent from the CLI wallet.
 pub async fn tx_system_delegation(args: &DelegationCliArgs) -> InteractorResult<()> {
     let contract = parse_bech32_address(&args.contract)?;
-    let mut interact = DelegationInteractor::from_cli(args.command.args(), Some(contract)).await?;
+    let mut interact =
+        DelegationInteractor::from_cli(args.command.args(), Some(contract.clone())).await?;
     let sender = interact.owner.clone();
 
     match &args.command {
@@ -74,10 +76,13 @@ pub async fn tx_system_delegation(args: &DelegationCliArgs) -> InteractorResult<
                 .await
         }
         DelegationCliAction::AddNode(args) => {
-            let bls_key = parse_bls_key(&args.public_key)?;
-            let bls_sig = BLSSignature::parse_hex(&args.verified_message)
-                .ok_or_else(|| InteractorError::setup("invalid BLS signature, expected hex"))?;
-            interact.add_nodes(vec![(bls_key, bls_sig)]).await
+            let bls_keys_signatures = bls_keys_signatures(
+                args.public_key.as_deref(),
+                args.verified_message.as_deref(),
+                args.validators_pem.as_deref(),
+                &contract.to_address(),
+            )?;
+            interact.add_nodes(bls_keys_signatures).await
         }
         DelegationCliAction::StakeNode(args) => {
             interact
@@ -394,6 +399,9 @@ impl DelegationInteractor {
                 .map(MultiValue2::from)
                 .collect::<Vec<_>>(),
         );
+        let gas_limit = self
+            .gas_limit
+            .unwrap_or(NODE_OPS_BASE_GAS + NODE_OPS_GAS_PER_NODE * arg.len() as u64);
 
         self.interactor
             .tx()
@@ -401,7 +409,7 @@ impl DelegationInteractor {
             .to(self.state.current_delegation_address()?)
             .typed(DelegationSCProxy)
             .add_nodes(arg)
-            .gas(self.gas_limit.unwrap_or(60_000_000u64))
+            .gas(gas_limit)
             .opt_relayer(self.relayer.clone())
             .try_run()
             .await?;
