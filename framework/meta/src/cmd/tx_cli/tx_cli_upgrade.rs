@@ -1,5 +1,7 @@
 use multiversx_sc_scenario::imports::NotPayable;
-use multiversx_sc_snippets::imports::{InteractorResult, InteractorRunAsync, ReturnsRawResult};
+use multiversx_sc_snippets::imports::{
+    GasLimitOrSimulate, InteractorResult, InteractorRunAsync, ReturnsRawResult,
+};
 
 use super::parse_code_metadata::parse_code_metadata;
 use super::tx_cli_common::{
@@ -30,7 +32,7 @@ pub async fn tx_upgrade(args: &UpgradeArgs) -> InteractorResult<()> {
         .tx()
         .from(&sender_bech32)
         .to(&contract)
-        .gas(args.tx.gas_limit)
+        .gas(GasLimitOrSimulate::from(args.tx.gas_limit))
         .payment(NotPayable)
         .raw_upgrade()
         .code(code)

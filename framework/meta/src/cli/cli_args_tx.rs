@@ -3,6 +3,7 @@ use multiversx_sc_snippets::{TxDispatchSettings, TxOutputTarget, TxReport, TxSen
 use std::path::PathBuf;
 
 pub use super::cli_args_sender::{RelayerArgs, SenderArgs};
+use super::cli_args_tx_system::SystemCliArgs;
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
 pub struct TxCliArgs {
@@ -37,6 +38,9 @@ pub enum TxCliAction {
         about = "Adds the relayer signature to a previously signed transaction (relayed v3)."
     )]
     Relay(RelayArgs),
+
+    #[command(about = "Interacts with the system smart contracts (ESDT, delegation, ...).")]
+    System(SystemCliArgs),
 }
 
 /// Gateway / network arguments shared by commands that talk to the blockchain.
@@ -58,9 +62,10 @@ pub struct GatewayArgs {
 /// Generic transaction arguments (gas, nonce, value, broadcast flags).
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
 pub struct TxArgs {
-    /// Gas limit for the transaction.
+    /// Gas limit for the transaction. If omitted: for contract calls, deploys and upgrades,
+    /// the gas simulated on the gateway, plus 10%; for the system SC commands, a default for the command.
     #[arg(long)]
-    pub gas_limit: u64,
+    pub gas_limit: Option<u64>,
 
     /// Gas price override in smallest EGLD denomination.
     /// If omitted, the minimum gas price is taken from the network config automatically.

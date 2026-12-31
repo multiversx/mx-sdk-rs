@@ -6,7 +6,6 @@ use multiversx_sc_snippets::{
     test_wallets,
 };
 use serial_test::serial;
-use system_sc_interact::SysFuncCallsInteract;
 
 const ISSUE_COST: u64 = 50000000000000000u64;
 
@@ -338,27 +337,42 @@ async fn verify_bls_aggregated_signature(interact: &mut BasicFeaturesInteract) {
 #[cfg_attr(not(feature = "chain-simulator-tests"), ignore)]
 async fn chain_simulator_bf_get_special_roles_test() {
     let mut bf_interact = cs_interactor().await;
-    let mut system_interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator())
-        .await
-        .unwrap();
+    let owner = bf_interact.wallet_address.clone();
 
     // issue dynamic NFT
-    let dynamic_nft_token_id = system_interact
-        .issue_dynamic_token(
-            RustBigUint::from(ISSUE_COST),
+    let dynamic_nft_token_id = bf_interact
+        .interactor
+        .tx()
+        .from(&owner)
+        .to(ESDTSystemSCAddress)
+        .gas(100_000_000u64)
+        .typed(ESDTSystemSCProxy)
+        .issue_dynamic(
+            BigUint::from(ISSUE_COST),
             b"TESTNFT",
             b"TEST",
             EsdtTokenType::DynamicNFT,
             0usize,
         )
-        .await
-        .unwrap();
+        .returns(ReturnsNewTokenIdentifier)
+        .run()
+        .await;
 
     // set transfer role
-    system_interact
-        .set_roles(&dynamic_nft_token_id, vec![EsdtLocalRole::Transfer])
-        .await
-        .unwrap();
+    bf_interact
+        .interactor
+        .tx()
+        .from(&owner)
+        .to(ESDTSystemSCAddress)
+        .gas(100_000_000u64)
+        .typed(ESDTSystemSCProxy)
+        .set_special_roles(
+            &owner,
+            EsdtTokenIdentifier::from(dynamic_nft_token_id.as_str()),
+            [EsdtLocalRole::Transfer].into_iter(),
+        )
+        .run()
+        .await;
 
     // deploy bf
     bf_interact.deploy().await;

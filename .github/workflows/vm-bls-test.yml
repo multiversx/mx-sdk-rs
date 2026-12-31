@@ -27,5 +27,8 @@ jobs:
         run: |
           cd chain/vm
           cargo test --features bls 
+
+      - name: Wallet tests, including BLS signing
+        run: cargo test -p multiversx-sdk-wallet --features bls
           
   

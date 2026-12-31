@@ -102,17 +102,40 @@ where
             return Ok(());
         }
 
+        let gas = self.set_simulated_gas(transaction, kind).await?;
+        *gas_limit = gas.into();
+        Ok(())
+    }
+
+    /// Signs `transaction`, simulates it, then sets its gas limit to the simulated gas plus 10%,
+    /// and signs it again. Returns the new gas limit.
+    ///
+    /// For transactions built outside the scenario steps; [`Self::sign_and_dispatch`] signs again,
+    /// which changes nothing.
+    pub async fn sign_with_simulated_gas(
+        &self,
+        transaction: &mut Transaction,
+        kind: TxKind,
+    ) -> InteractorResult<u64> {
+        self.sign_tx(transaction)?;
+        self.set_simulated_gas(transaction, kind).await
+    }
+
+    /// Simulates the signed `transaction`, sets its gas limit to the simulated gas plus 10%,
+    /// then signs it again, because the gas changed.
+    async fn set_simulated_gas(
+        &self,
+        transaction: &mut Transaction,
+        kind: TxKind,
+    ) -> InteractorResult<u64> {
         let sim_result = self.simulate_tx_gas(transaction, kind).await?;
         let Some(sim_gas) = sim_result.gas_used() else {
             return Err(DispatchError::Simulate(sim_result).into());
         };
         let gas = SimulateGas::adjust_simulated_gas(sim_gas);
-        *gas_limit = gas.into();
         transaction.gas_limit = gas;
-
-        // sign again, because gas changed
         self.sign_tx(transaction)?;
-        Ok(())
+        Ok(gas)
     }
 
     /// Master method of the dispatch algorithm: what happens to a signed transaction,

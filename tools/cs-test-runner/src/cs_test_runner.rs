@@ -36,8 +36,8 @@ static CS_TESTS: &[CsTest] = &[
     // Tests built-in system contracts — no wasm build step required.
     CsTest {
         build_paths: &[],
-        package: "system-sc-interact",
-        test_file: "chain_simulator_token_tests",
+        package: "multiversx-sc-meta",
+        test_file: "cs_tx_system_esdt_test",
     },
     CsTest {
         build_paths: &["contracts/examples/adder"],

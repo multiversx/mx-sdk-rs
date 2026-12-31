@@ -1,22 +1,26 @@
-use delegation_sc_interact::DelegateCallsInteract;
-use governance_sc_interact::GovernanceCallsInteract;
-use multiversx_sc_snippets::imports::{
-    BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_delegation::DelegationInteractor;
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_governance::GovernanceInteractor;
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_validator::ValidatorInteractor;
+use multiversx_sc_snippets::{
+    imports::{
+        BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
+    },
+    test_wallets,
 };
 
 #[tokio::test]
 #[ignore = "configurable chain-simulator is not available in CI"]
 async fn cs_governance_run_tests() -> InteractorResult<()> {
     let mut governance_interactor =
-        GovernanceCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+        GovernanceInteractor::new(&ConnectionConfig::chain_simulator()).await?;
     governance_interactor
         .set_state(&governance_interactor.owner.to_address())
         .await?;
     governance_interactor
-        .set_state(&governance_interactor.user1.to_address())
+        .set_state(&test_wallets::mike().to_address())
         .await?;
     governance_interactor
-        .set_state(&governance_interactor.delegator.to_address())
+        .set_state(&test_wallets::heidi().to_address())
         .await?;
 
     let _ = governance_interactor
@@ -37,15 +41,13 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
     governance_interactor.view_proposal(1).await?;
 
     let mut delegation_interactor =
-        DelegateCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
-    let validator_1 =
-        Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey1.pem")
-            .map_err(InteractorError::Setup)?;
-    let validator_2 =
-        Validator::from_pem_file("../interactor-delegation-func-calls/validatorKey2.pem")
-            .map_err(InteractorError::Setup)?;
-    let validator_3 =
-        Validator::from_pem_file("./validatorKey3.pem").map_err(InteractorError::Setup)?;
+        DelegationInteractor::new(&ConnectionConfig::chain_simulator()).await?;
+    let validator_1 = Validator::from_pem_file("tests/cs_tx_system/validatorKey1.pem")
+        .map_err(InteractorError::Setup)?;
+    let validator_2 = Validator::from_pem_file("tests/cs_tx_system/validatorKey2.pem")
+        .map_err(InteractorError::Setup)?;
+    let validator_3 = Validator::from_pem_file("tests/cs_tx_system/validatorKey3.pem")
+        .map_err(InteractorError::Setup)?;
 
     let _ = delegation_interactor
         .interactor
@@ -64,23 +66,25 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
         .set_state(&delegation_interactor.owner.to_address())
         .await?;
     delegation_interactor
-        .set_state(&delegation_interactor.delegator1.to_address())
+        .set_state(&test_wallets::bob().to_address())
         .await?;
     delegation_interactor
-        .set_state(&delegation_interactor.delegator2.to_address())
+        .set_state(&test_wallets::dan().to_address())
         .await?;
 
-    governance_interactor
+    let mut validator_interactor =
+        ValidatorInteractor::new(&ConnectionConfig::chain_simulator()).await?;
+    validator_interactor
         .stake(
-            governance_interactor.owner.clone(),
+            validator_interactor.owner.clone(),
             vec![(validator_1.public_key, BLSSignature::dummy("signed1"))],
             30_000_000_000_000_000_000_000u128,
         )
         .await?;
 
-    governance_interactor
+    validator_interactor
         .stake(
-            governance_interactor.user1.clone(),
+            test_wallets::mike().to_bech32(),
             vec![(validator_2.public_key, BLSSignature::dummy("signed2"))],
             40_000_000_000_000_000_000_000u128,
         )
@@ -107,10 +111,10 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     let err = governance_interactor
         .delegate_vote(
-            &governance_interactor.delegator.clone(),
+            &test_wallets::heidi().to_bech32(),
             1,
             "yes",
-            &governance_interactor.user2.clone(),
+            &test_wallets::judy().to_bech32(),
             40000,
         )
         .await
@@ -124,7 +128,7 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
 
     delegation_interactor
         .delegate(
-            &delegation_interactor.delegator1.clone(),
+            &test_wallets::bob().to_bech32(),
             50_000_000_000_000_000_000_000u128,
         )
         .await?;

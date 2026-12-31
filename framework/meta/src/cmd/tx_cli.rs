@@ -1,5 +1,6 @@
 mod parse_code_metadata;
 mod parse_payments;
+pub mod system;
 mod tx_cli_call;
 mod tx_cli_common;
 mod tx_cli_deploy;
@@ -15,6 +16,7 @@ use multiversx_sc_snippets::{
     InvalidTx,
     imports::{DispatchError, InteractorError, InteractorResult},
 };
+use system::tx_system;
 use tx_cli_call::tx_call;
 use tx_cli_deploy::tx_deploy;
 use tx_cli_new::tx_new;
@@ -69,5 +71,6 @@ async fn tx_cli_dispatch(args: &TxCliArgs) -> InteractorResult<()> {
         TxCliAction::Send(send_args) => tx_send(send_args).await,
         TxCliAction::Sign(sign_args) => tx_sign(sign_args).await,
         TxCliAction::Relay(relay_args) => tx_relay(relay_args).await,
+        TxCliAction::System(system_args) => tx_system(system_args).await,
     }
 }

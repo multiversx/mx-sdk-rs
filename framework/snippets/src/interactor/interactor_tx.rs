@@ -1,5 +1,6 @@
 #![allow(unused_imports)] // TEMP
 
+mod gas_limit_or_simulate;
 mod interactor_exec_call;
 mod interactor_exec_deploy;
 mod interactor_exec_env;
@@ -12,6 +13,7 @@ mod interactor_query_step;
 mod interactor_run_trait;
 mod simulate_gas_marker;
 
+pub use gas_limit_or_simulate::GasLimitOrSimulate;
 pub use interactor_exec_env::InteractorEnvExec;
 pub use interactor_exec_step::InteractorExecStep;
 pub use interactor_query_env::InteractorEnvQuery;

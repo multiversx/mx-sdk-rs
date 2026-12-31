@@ -17,6 +17,8 @@ keywords = ["multiversx", "blockchain", "sdk", "wallet"]
 
 [features]
 ledger = ["dep:ledger-transport-hid", "dep:ledger-apdu"]
+# BLS signing with validator keys (not supported on Windows MSVC)
+bls = ["dep:multiversx-bls"]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
@@ -35,6 +37,7 @@ ctr = "0.10"
 pem = "4.0"
 ledger-transport-hid = { version = "0.11", optional = true }
 ledger-apdu          = { version = "0.11", optional = true }
+multiversx-bls       = { version = "0.3.0", optional = true }
 
 [dependencies.multiversx-chain-core]
 version = "=0.23.1"

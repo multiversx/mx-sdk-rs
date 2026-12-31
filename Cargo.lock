@@ -276,7 +276,6 @@ dependencies = [
  "multiversx-sc-snippets",
  "serde",
  "serial_test",
- "system-sc-interact",
  "tokio",
  "toml",
 ]
@@ -1070,16 +1069,6 @@ dependencies = [
  "lock_api",
  "once_cell",
  "parking_lot_core",
-]
-
-[[package]]
-name = "delegation-sc-interact"
-version = "0.0.0"
-dependencies = [
- "clap",
- "multiversx-sc-snippets",
- "serde",
- "tokio",
 ]
 
 [[package]]
@@ -2101,17 +2090,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "governance-sc-interact"
-version = "0.0.0"
-dependencies = [
- "clap",
- "delegation-sc-interact",
- "multiversx-sc-snippets",
- "serde",
- "tokio",
 ]
 
 [[package]]
@@ -3504,6 +3482,7 @@ dependencies = [
  "hmac",
  "ledger-apdu",
  "ledger-transport-hid",
+ "multiversx-bls",
  "multiversx-chain-core",
  "pbkdf2",
  "pem",
@@ -5351,15 +5330,6 @@ checksum = "8e1d1b10ced5ca923a1fcb8d03e96b8d3268065d724548c0211415ff6ac6bac4"
 dependencies = [
  "core-foundation-sys",
  "libc",
-]
-
-[[package]]
-name = "system-sc-interact"
-version = "0.0.0"
-dependencies = [
- "clap",
- "multiversx-sc-snippets",
- "tokio",
 ]
 
 [[package]]
