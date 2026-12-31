@@ -3,7 +3,8 @@ use clap::{Args, Subcommand};
 use super::cli_args_tx::{GatewayArgs, RelayerArgs, SenderArgs, TxArgs};
 use super::cli_args_tx_system_delegation::{DelegationCliArgs, DelegationManagerCliArgs};
 use super::cli_args_tx_system_esdt::EsdtCliArgs;
-use super::cli_args_tx_system_governance::{GovernanceCliArgs, ValidatorCliArgs};
+use super::cli_args_tx_system_governance::GovernanceCliArgs;
+use super::cli_args_tx_system_validator::ValidatorCliArgs;
 
 #[derive(Clone, PartialEq, Eq, Debug, Args)]
 pub struct SystemCliArgs {

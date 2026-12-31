@@ -1,9 +1,10 @@
-//! System smart contract interactors (ESDT, delegation, governance), moved from `tools/interactor-*`.
+//! System smart contract interactors (ESDT, delegation, governance, validator), moved from `tools/interactor-*`.
 
 mod delegation_state;
 pub mod tx_cli_system_delegation;
 pub mod tx_cli_system_esdt;
 pub mod tx_cli_system_governance;
+pub mod tx_cli_system_validator;
 
 use multiversx_sc_snippets::imports::InteractorResult;
 
@@ -22,7 +23,7 @@ pub async fn tx_system(args: &SystemCliArgs) -> InteractorResult<()> {
             tx_cli_system_governance::tx_system_governance(governance_args).await
         }
         SystemCliAction::Validator(validator_args) => {
-            tx_cli_system_governance::tx_system_validator(validator_args).await
+            tx_cli_system_validator::tx_system_validator(validator_args).await
         }
     }
 }

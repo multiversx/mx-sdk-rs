@@ -2,9 +2,7 @@ use multiversx_sc_snippets::{hex, imports::*, sdk::gateway::SetStateAccount};
 
 use crate::cli::{
     cli_args_tx_system::SystemCommandArgs,
-    cli_args_tx_system_governance::{
-        GovernanceCliAction, GovernanceCliArgs, ValidatorCliAction, ValidatorCliArgs,
-    },
+    cli_args_tx_system_governance::{GovernanceCliAction, GovernanceCliArgs},
 };
 use crate::cmd::tx_cli::tx_cli_common::{
     create_interactor, load_relayer_for_interactor, load_wallet, parse_bech32_address,
@@ -65,25 +63,6 @@ pub async fn tx_system_governance(args: &GovernanceCliArgs) -> InteractorResult<
             let voter = parse_bech32_address(&args.voter)?;
             interact
                 .delegate_vote(&sender, args.proposal_nonce, &args.vote, &voter, args.stake)
-                .await
-        }
-    }
-}
-
-/// `sc-meta tx system validator`: sends from the CLI wallet, through the given gateway.
-pub async fn tx_system_validator(args: &ValidatorCliArgs) -> InteractorResult<()> {
-    let mut interact = GovernanceInteractor::from_cli(args.command.args()).await?;
-    let sender = interact.owner.clone();
-
-    match &args.command {
-        ValidatorCliAction::Stake(args) => {
-            let bls_key = BLSKey::parse_hex(&args.bls_key).ok_or_else(|| {
-                InteractorError::setup(format!("invalid BLS key {}, expected hex", args.bls_key))
-            })?;
-            let bls_signature = BLSSignature::parse_hex(&args.bls_signature)
-                .ok_or_else(|| InteractorError::setup("invalid BLS signature, expected hex"))?;
-            interact
-                .stake(sender, vec![(bls_key, bls_signature)], args.amount)
                 .await
         }
     }
@@ -299,37 +278,6 @@ impl GovernanceInteractor {
             .await?;
 
         eprintln!("Delegate vote successfully done!");
-        Ok(())
-    }
-
-    pub async fn stake(
-        &mut self,
-        sender: Bech32Address,
-        bls_keys_signatures: Vec<(BLSKey, BLSSignature)>,
-        amount: u128,
-    ) -> InteractorResult<()> {
-        let managed_bls_keys_signatures = MultiValueVec::from(
-            bls_keys_signatures
-                .into_iter()
-                .map(MultiValue2::from)
-                .collect::<Vec<_>>(),
-        );
-
-        let total_amount = amount * managed_bls_keys_signatures.len() as u128;
-
-        self.interactor
-            .tx()
-            .from(sender)
-            .to(ValidatorSystemSCAddress)
-            .typed(ValidatorSCProxy)
-            .stake(managed_bls_keys_signatures, total_amount)
-            .gas(self.gas_limit.unwrap_or(60_000_000u64))
-            .opt_relayer(self.relayer.clone())
-            .try_run()
-            .await?;
-
-        eprintln!("Stake successfully done!");
-
         Ok(())
     }
 }

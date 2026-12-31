@@ -1,5 +1,6 @@
 use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_delegation::DelegationInteractor;
 use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_governance::GovernanceInteractor;
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_validator::ValidatorInteractor;
 use multiversx_sc_snippets::{
     imports::{
         BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
@@ -71,15 +72,17 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
         .set_state(&test_wallets::dan().to_address())
         .await?;
 
-    governance_interactor
+    let mut validator_interactor =
+        ValidatorInteractor::new(&ConnectionConfig::chain_simulator()).await?;
+    validator_interactor
         .stake(
-            governance_interactor.owner.clone(),
+            validator_interactor.owner.clone(),
             vec![(validator_1.public_key, BLSSignature::dummy("signed1"))],
             30_000_000_000_000_000_000_000u128,
         )
         .await?;
 
-    governance_interactor
+    validator_interactor
         .stake(
             test_wallets::mike().to_bech32(),
             vec![(validator_2.public_key, BLSSignature::dummy("signed2"))],
