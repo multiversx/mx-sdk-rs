@@ -3482,6 +3482,7 @@ dependencies = [
  "hmac",
  "ledger-apdu",
  "ledger-transport-hid",
+ "multiversx-bls",
  "multiversx-chain-core",
  "pbkdf2",
  "pem",

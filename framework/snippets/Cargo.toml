@@ -19,6 +19,8 @@ http = ["multiversx-sdk-http", "tokio"]
 dapp = ["multiversx-sdk-dapp"]
 chain-simulator-tests = []
 ledger = ["multiversx-sdk-wallet/ledger"]
+# BLS signing with validator keys (not supported on Windows MSVC)
+bls = ["multiversx-sdk-wallet/bls"]
 
 [dependencies]
 hex = "0.4"
