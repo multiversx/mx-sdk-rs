@@ -1,6 +1,6 @@
 use std::vec;
 
-pub use super::delegation_state::State;
+pub use super::delegation_state::DelegationState;
 
 use multiversx_sc_snippets::{hex, imports::*, sdk::gateway::SetStateAccount};
 
@@ -152,7 +152,7 @@ pub struct DelegationInteractor {
     /// Pays the gas, if set (relayed v3).
     pub relayer: Option<Bech32Address>,
     /// The delegation contract, set on creation or given.
-    pub state: State,
+    pub state: DelegationState,
 }
 
 impl DelegationInteractor {
@@ -175,7 +175,7 @@ impl DelegationInteractor {
             owner: owner.into(),
             gas_limit: None,
             relayer: None,
-            state: State::default(),
+            state: DelegationState::default(),
         })
     }
 
@@ -187,7 +187,7 @@ impl DelegationInteractor {
         args: SystemCommandArgs<'_>,
         delegation_address: Option<Bech32Address>,
     ) -> InteractorResult<Self> {
-        let state = State { delegation_address };
+        let state = DelegationState { delegation_address };
         match args {
             SystemCommandArgs::Tx(common) => {
                 let sender_wallet = load_wallet(&common.sender)?;
