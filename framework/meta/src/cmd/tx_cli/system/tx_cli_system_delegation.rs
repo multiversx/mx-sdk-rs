@@ -1,8 +1,6 @@
-mod delegation_sc_interact_state;
-
 use std::vec;
 
-pub use delegation_sc_interact_state::State;
+pub use super::delegation_state::State;
 
 use multiversx_sc_snippets::{hex, imports::*, sdk::gateway::SetStateAccount};
 
@@ -19,7 +17,7 @@ use crate::cmd::tx_cli::tx_cli_common::{
 
 /// `sc-meta tx system delegation-manager`: sends from the CLI wallet, through the given gateway.
 pub async fn tx_system_delegation_manager(args: &DelegationManagerCliArgs) -> InteractorResult<()> {
-    let mut interact = DelegateCallsInteract::from_cli(args.command.args(), None).await?;
+    let mut interact = DelegationInteractor::from_cli(args.command.args(), None).await?;
 
     match &args.command {
         DelegationManagerCliAction::Create(args) => {
@@ -47,7 +45,7 @@ pub async fn tx_system_delegation_manager(args: &DelegationManagerCliArgs) -> In
 /// The delegator commands (delegate, claim, ...) are also sent from the CLI wallet.
 pub async fn tx_system_delegation(args: &DelegationCliArgs) -> InteractorResult<()> {
     let contract = parse_bech32_address(&args.contract)?;
-    let mut interact = DelegateCallsInteract::from_cli(args.command.args(), Some(contract)).await?;
+    let mut interact = DelegationInteractor::from_cli(args.command.args(), Some(contract)).await?;
     let sender = interact.owner.clone();
 
     match &args.command {
@@ -145,7 +143,7 @@ fn parse_bls_key(public_key: &str) -> InteractorResult<BLSKey> {
 /// The unjail price per node in the default chain config (2.5 EGLD).
 const UNJAIL_PRICE_PER_NODE: u128 = 2_500_000_000_000_000_000;
 
-pub struct DelegateCallsInteract {
+pub struct DelegationInteractor {
     pub interactor: Interactor,
     /// The sender of the owner transactions, and in the CLI also of the delegator ones.
     pub owner: Bech32Address,
@@ -157,7 +155,7 @@ pub struct DelegateCallsInteract {
     pub state: State,
 }
 
-impl DelegateCallsInteract {
+impl DelegationInteractor {
     /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`], for tests.
     ///
     /// The owner is the test wallet alice. Also registers bob and dan, to delegate from.

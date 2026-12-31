@@ -1,5 +1,6 @@
 mod parse_code_metadata;
 mod parse_payments;
+pub mod system;
 mod tx_cli_call;
 mod tx_cli_common;
 mod tx_cli_deploy;
@@ -8,7 +9,6 @@ mod tx_cli_query;
 mod tx_cli_relay;
 mod tx_cli_send;
 mod tx_cli_sign;
-pub mod tx_cli_system;
 mod tx_cli_upgrade;
 
 use crate::cli::cli_args_tx::{TxCliAction, TxCliArgs};
@@ -16,6 +16,7 @@ use multiversx_sc_snippets::{
     InvalidTx,
     imports::{DispatchError, InteractorError, InteractorResult},
 };
+use system::tx_system;
 use tx_cli_call::tx_call;
 use tx_cli_deploy::tx_deploy;
 use tx_cli_new::tx_new;
@@ -23,7 +24,6 @@ use tx_cli_query::tx_query;
 use tx_cli_relay::tx_relay;
 use tx_cli_send::tx_send;
 use tx_cli_sign::tx_sign;
-use tx_cli_system::tx_system;
 use tx_cli_upgrade::tx_upgrade;
 
 /// Runs the command and sets the process exit code. The only place that does.

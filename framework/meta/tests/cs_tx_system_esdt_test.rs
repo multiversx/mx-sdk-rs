@@ -1,5 +1,5 @@
-use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::system_sc_interact::{
-    NftDummyAttributes, SysFuncCallsInteract,
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_esdt::{
+    EsdtInteractor, NftDummyAttributes,
 };
 use multiversx_sc_snippets::{
     imports::{ConnectionConfig, EsdtLocalRole, EsdtTokenType, InteractorResult, RustBigUint},
@@ -21,7 +21,7 @@ async fn cs_builtin_run_tests() -> InteractorResult<()> {
 }
 
 async fn cs_builtin_func_tokens_test() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     interact
@@ -197,7 +197,7 @@ async fn cs_builtin_func_tokens_test() -> InteractorResult<()> {
 }
 
 async fn change_to_dynamic_test() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue NFT with all roles
     let _ = interact
@@ -242,7 +242,7 @@ async fn change_to_dynamic_test() -> InteractorResult<()> {
 }
 
 async fn update_token_test() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue NFT with all roles
     let nft_token_id = interact
@@ -262,7 +262,7 @@ async fn update_token_test() -> InteractorResult<()> {
 }
 
 async fn modify_creator() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_nft_token_id = interact
@@ -327,7 +327,7 @@ async fn modify_creator() -> InteractorResult<()> {
 }
 
 async fn transfer_role() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_nft_token_id = interact
@@ -354,7 +354,7 @@ async fn transfer_role() -> InteractorResult<()> {
 #[tokio::test]
 #[ignore = "run on demand"]
 async fn get_token_properties() -> InteractorResult<()> {
-    let mut interact = SysFuncCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+    let mut interact = EsdtInteractor::new(&ConnectionConfig::chain_simulator()).await?;
 
     // issue dynamic NFT
     let dynamic_meta_esdt_token_id = interact

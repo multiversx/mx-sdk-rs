@@ -12,7 +12,7 @@ use crate::cmd::tx_cli::tx_cli_common::{
 
 /// `sc-meta tx system governance`: sends from the CLI wallet, through the given gateway.
 pub async fn tx_system_governance(args: &GovernanceCliArgs) -> InteractorResult<()> {
-    let mut interact = GovernanceCallsInteract::from_cli(args.command.args()).await?;
+    let mut interact = GovernanceInteractor::from_cli(args.command.args()).await?;
     let sender = interact.owner.clone();
 
     match &args.command {
@@ -72,7 +72,7 @@ pub async fn tx_system_governance(args: &GovernanceCliArgs) -> InteractorResult<
 
 /// `sc-meta tx system validator`: sends from the CLI wallet, through the given gateway.
 pub async fn tx_system_validator(args: &ValidatorCliArgs) -> InteractorResult<()> {
-    let mut interact = GovernanceCallsInteract::from_cli(args.command.args()).await?;
+    let mut interact = GovernanceInteractor::from_cli(args.command.args()).await?;
     let sender = interact.owner.clone();
 
     match &args.command {
@@ -96,7 +96,7 @@ fn print_json<T: serde::Serialize>(value: &T) -> InteractorResult<()> {
     Ok(())
 }
 
-pub struct GovernanceCallsInteract {
+pub struct GovernanceInteractor {
     pub interactor: Interactor,
     /// The sender of all transactions.
     pub owner: Bech32Address,
@@ -106,7 +106,7 @@ pub struct GovernanceCallsInteract {
     pub relayer: Option<Bech32Address>,
 }
 
-impl GovernanceCallsInteract {
+impl GovernanceInteractor {
     /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`], for tests.
     ///
     /// The owner is the test wallet eve. Also registers mike, judy and heidi.

@@ -1,5 +1,5 @@
-use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::delegation_sc_interact::DelegateCallsInteract;
-use multiversx_sc_meta::cmd::tx_cli::tx_cli_system::governance_sc_interact::GovernanceCallsInteract;
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_delegation::DelegationInteractor;
+use multiversx_sc_meta::cmd::tx_cli::system::tx_cli_system_governance::GovernanceInteractor;
 use multiversx_sc_snippets::{
     imports::{
         BLSSignature, ConnectionConfig, DispatchError, InteractorError, InteractorResult, Validator,
@@ -11,7 +11,7 @@ use multiversx_sc_snippets::{
 #[ignore = "configurable chain-simulator is not available in CI"]
 async fn cs_governance_run_tests() -> InteractorResult<()> {
     let mut governance_interactor =
-        GovernanceCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+        GovernanceInteractor::new(&ConnectionConfig::chain_simulator()).await?;
     governance_interactor
         .set_state(&governance_interactor.owner.to_address())
         .await?;
@@ -40,7 +40,7 @@ async fn cs_governance_run_tests() -> InteractorResult<()> {
     governance_interactor.view_proposal(1).await?;
 
     let mut delegation_interactor =
-        DelegateCallsInteract::new(&ConnectionConfig::chain_simulator()).await?;
+        DelegationInteractor::new(&ConnectionConfig::chain_simulator()).await?;
     let validator_1 = Validator::from_pem_file("tests/cs_tx_system/validatorKey1.pem")
         .map_err(InteractorError::Setup)?;
     let validator_2 = Validator::from_pem_file("tests/cs_tx_system/validatorKey2.pem")

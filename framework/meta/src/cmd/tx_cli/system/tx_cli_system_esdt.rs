@@ -14,7 +14,7 @@ use crate::cmd::tx_cli::tx_cli_common::{
     create_interactor, load_relayer_for_interactor, load_wallet, parse_bech32_address,
 };
 
-/// Gas limit used by [`SysFuncCallsInteract::new`].
+/// Gas limit used by [`EsdtInteractor::new`].
 const TEST_GAS_LIMIT: u64 = 100_000_000;
 
 /// Default gas limit of a call to the ESDT system SC (as in mxpy).
@@ -32,7 +32,7 @@ pub struct NftDummyAttributes {
 
 /// `sc-meta tx system esdt`: sends from the CLI wallet, through the given gateway.
 pub async fn tx_system_esdt(args: &EsdtCliArgs) -> InteractorResult<()> {
-    let mut basic_interact = SysFuncCallsInteract::from_cli(args.command.common()).await?;
+    let mut basic_interact = EsdtInteractor::from_cli(args.command.common()).await?;
 
     match &args.command {
         EsdtCliAction::IssueToken(args) => {
@@ -249,7 +249,7 @@ pub async fn tx_system_esdt(args: &EsdtCliArgs) -> InteractorResult<()> {
     }
 }
 
-pub struct SysFuncCallsInteract {
+pub struct EsdtInteractor {
     pub interactor: Interactor,
     /// The sender of all transactions, except [`Self::modify_creator`].
     pub wallet_address: Bech32Address,
@@ -259,7 +259,7 @@ pub struct SysFuncCallsInteract {
     pub relayer: Option<Bech32Address>,
 }
 
-impl SysFuncCallsInteract {
+impl EsdtInteractor {
     /// Connects as given, e.g. with [`ConnectionConfig::chain_simulator`], for tests.
     ///
     /// Sends from the test wallet carol. Also registers mike, to send from in [`Self::modify_creator`].
